@@ -1,0 +1,122 @@
+name: Release CLI
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify tagged commit and Go version
+        run: |
+          test "$(git rev-parse 'HEAD^{commit}')" = "$(git rev-parse "${GITHUB_REF}^{commit}")"
+      - name: Check formatting
+        run: test -z "$(gofmt -l cmd internal theme)"
+      - name: Test Go packages
+        run: go test ./...
+      - run: go vet ./...
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: workers/package-lock.json
+      - name: Verify Workers version and tests
+        working-directory: workers
+        run: |
+          node -e 'const p=require("./package.json"); if (p.version !== process.env.GITHUB_REF_NAME.slice(1)) process.exit(1)'
+          npm ci
+          npm run typecheck
+          npm run typecheck:test
+          npm test
+          npm run configure -- --subdomain ci-example --database-id 00000000-0000-4000-8000-000000000001
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+          - goos: windows
+            goarch: arm64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build CLI archive
+        run: bash scripts/release-cli.sh build "$GITHUB_REF_NAME" "${{ matrix.goos }}" "${{ matrix.goarch }}" "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: waymark-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ runner.temp }}/release/waymark_*
+          if-no-files-found: error
+          retention-days: 1
+
+  draft-release:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: waymark-*
+          path: dist
+          merge-multiple: true
+      - name: Create checksums
+        run: bash scripts/release-cli.sh checksums dist
+      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: dist/waymark_*
+      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: dist/SHA256SUMS
+      - name: Create draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '# Waymark %s\n\n' "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
+          cat >> "$RUNNER_TEMP/release-notes.md" <<'EOF'
+          CLI binaries for Linux, macOS, and Windows are attached below. The Windows binaries are built but were not tested natively.
+
+          ## Install
+
+          Download the archive for your OS and architecture, then verify it with `sha256sum -c SHA256SUMS`. Verify provenance with `gh attestation verify <archive> -R Onkarj012/Waymark`.
+
+          See the repository CHANGELOG for release details.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/waymark_* dist/SHA256SUMS \
+            --draft --title "Waymark ${GITHUB_REF_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"

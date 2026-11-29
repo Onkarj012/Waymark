@@ -38,7 +38,7 @@ import (
 	"github.com/Onkarj012/Waymark/internal/render"
 )
 
-const version = "0.4.0-dev"
+var version = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -101,14 +101,14 @@ Setup:
   logout                            revoke device token and forget credentials
   status                            verify authentication and show token metadata
   doctor  [--server URL] [--json]     diagnose authentication and origin isolation
-  skill install --source DIR [--client agents|codex|claude]        install the agent skill
+  skill install [--source DIR] [--client agents|codex|claude]      install the agent skill
 
 Commands:
-  create  --title "Title" [--slug s] [--ttl N|--permanent] <file|-> publish a page
+  create  --title "Title" [--slug s] [--ttl N|--permanent] [--json] <file|-> publish a page
   list    [--limit N] [--json]                                    list pages
   get     [--json] <id>                                           show page metadata
   pull    --output FILE [--legacy-fragment] <id>                   download stored source safely
-  update  [--title T] [--slug s] [--ttl N] [--if-updated-at RFC3339] <id> [<file>]  replace a page
+  update  [--title T] [--slug s] [--ttl N] [--if-updated-at RFC3339] [--json] <id> [<file>]  replace a page
   delete  <id>                                                    delete a page
   version                                                         print version
 

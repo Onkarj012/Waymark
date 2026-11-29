@@ -1,0 +1,84 @@
+# Changelog
+
+## v0.4.0 (unreleased)
+
+### Added
+
+- Immutable assets for images, fonts, data, models, media, and scripts, with
+  CORS, byte ranges, expiry, and a 1,500,000-byte limit. Assets have separate
+  IDs and are not deleted with pages.
+- `waymark pull` downloads stored HTML with a private source metadata sidecar.
+- `waymark doctor` checks authentication, expiry, origin isolation, skill
+  installation, and backend asset capabilities. JSON has `schema_version: 1`
+  and stable check codes.
+- The CLI embeds the agent skill. `waymark skill install --client claude` and
+  `--client codex` install managed copies without a clone. Explicit `--source`
+  retains source-symlink installation.
+- Free `workers.dev` configuration for two Workers sharing D1, and a Docker
+  guide with a non-root Compose override, TLS proxy, and consistent backups.
+- A tag-triggered draft release pipeline for CLI archives on Linux, macOS, and
+  Windows, amd64 and arm64, with bundled skill files, checksums, and provenance.
+
+### Changed
+
+- New pages require a complete raw HTML document. Validation checks structure
+  and permits Tailwind-only pages, linked CSS, CDN scripts, and WebGL without
+  requiring an inline `<style>` element. Legacy themed pages remain readable.
+- HTML writes are capped at 1,000,000 UTF-8 bytes. Existing larger documents
+  remain downloadable and metadata-updatable. Titles and slugs have 1,024-byte
+  limits. Replacing legacy HTML converts the page to raw atomically.
+- CLI flags must precede positional arguments. Updates support opt-in
+  `--if-updated-at` conflict detection; there is no revision history.
+- Public pages and assets send `X-Robots-Tag: noindex, nofollow`.
+  `/favicon.ico` redirects to `/favicon.svg` on the content origin.
+- Discovery advertises additive asset and size-limit capabilities. Older
+  backends remain usable for existing commands, with a doctor warning.
+- Go forwarded-IP trust now requires `WAYMARK_TRUST_FORWARDED_IP=true`.
+  Railway detection no longer enables it automatically. Only valid `X-Real-IP`
+  values are honored, and only behind a trusted proxy that overwrites them.
+- CLI version output uses a release build stamp or the Go module version.
+
+### Security
+
+- Device tokens remain scoped, expiring, revocable, and bound to the control
+  origin. The CLI refuses credential forwarding through redirects and
+  non-loopback plain HTTP, and identifies itself with a User-Agent.
+- Active page HTML remains isolated from administration by distinct origins,
+  host-only admin cookies, exact-origin checks, and CSRF protection.
+  Asset responses include `nosniff` and a sandbox CSP.
+
+### Upgrading from 0.3.x
+
+Upgrade the server before the CLI and skill. Prepare the server release first,
+then follow this order:
+
+1. Pause writers and back up the complete database state and deployment configs.
+2. For Workers, check out the new server release and run `npm ci`. Apply
+   `npm run d1:migrate:remote` before deploying. Existing deployments need
+   `0002_assets.sql`; first deployments also apply `0001_init.sql`.
+3. Deploy both Workers, control then content, and verify health and existing
+   pages. For Go, replace and start the server on the backed-up SQLite volume;
+   migrations run at startup. Opt in to forwarded IPs explicitly if required.
+4. Upgrade the CLI to v0.4.0 and run `waymark status` and `waymark doctor`.
+5. Refresh the skill with `waymark skill install --client claude` or
+   `waymark skill install --client codex`, then resume writers.
+
+Old CLIs can still publish pages with inline styles to the new server. Old
+CLIs and old servers reject style-less pages, so do not refresh the skill first.
+New asset commands need the updated backend and migration. Existing valid
+device tokens normally survive the upgrade. Keep previous code and a database
+backup for rollback; the additive assets table can remain with old code.
+
+### Known verification limits
+
+- Windows binaries are built, not natively tested. Windows source export
+  through `pull`, filesystem permissions, and no-clobber behavior need native
+  verification. macOS binaries also need native release smoke checks.
+- Real D1 atomicity and race behavior are unproven. The fake D1 unit-test
+  implementation is sequential; local Wrangler smoke tests do not establish
+  concurrent production transaction behavior.
+- Docker guide commands are unverified because Docker is unavailable in the
+  release environment. The Dockerfile is unchanged.
+- Live Cloudflare deployment, native agent skill discovery, link unfurls,
+  downloaded release checksums, and published provenance require owner checks
+  after deployment and tagging. No deployment or tag is part of this PR.
