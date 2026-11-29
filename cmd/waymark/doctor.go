@@ -91,6 +91,12 @@ func (report *doctorReport) inspectSkills() {
 			report.add("agent-skill", "pass", "An agent skill is linked to a local source directory.")
 			return
 		}
+		markerData, markerErr := os.ReadFile(filepath.Join(destination, managedSkillMarker))
+		var marker managedSkill
+		if markerErr == nil && json.Unmarshal(markerData, &marker) == nil && marker.Format == managedSkillFormat && marker.CLIVersion == version {
+			report.add("agent-skill", "pass", "A managed agent skill matches this CLI version.")
+			return
+		}
 		foundCopy = true
 	}
 	if foundCopy {

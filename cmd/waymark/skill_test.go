@@ -83,6 +83,96 @@ func TestSkillInstallClients(t *testing.T) {
 	}
 }
 
+func TestSkillInstallManagedEmbedded(t *testing.T) {
+	home := skillTestHome(t)
+	destination := filepath.Join(home, ".agents", "skills", "waymark")
+	if err := cmdSkill([]string{"install"}); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(destination, ".waymark-managed.json")
+	report := doctorReport{OK: true}
+	report.inspectSkills()
+	requireDoctorCheck(t, report, "agent-skill", "pass")
+	data, err := os.ReadFile(marker)
+	if err != nil || !strings.Contains(string(data), `"cli_version":"`+version+`"`) {
+		t.Fatalf("managed marker = %q, %v", data, err)
+	}
+	for _, name := range []string{"SKILL.md", "agents/openai.yaml", "references/report-kinds.md"} {
+		if info, err := os.Stat(filepath.Join(destination, filepath.FromSlash(name))); err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("installed %s: %v", name, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(destination, "stale.txt"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte(`{"format":"waymark-managed-skill-v1","cli_version":"older"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdSkill([]string{"install"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(destination, "stale.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("version refresh retained stale file: %v", err)
+	}
+	data, err = os.ReadFile(marker)
+	if err != nil || !strings.Contains(string(data), `"cli_version":"`+version+`"`) {
+		t.Fatalf("refreshed marker = %q, %v", data, err)
+	}
+	before, err := os.Stat(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdSkill([]string{"install"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(destination)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("same-version managed copy was replaced: %v", err)
+	}
+	for _, name := range []string{"unmanaged directory", "different symlink"} {
+		t.Run(name, func(t *testing.T) {
+			home := skillTestHome(t)
+			destination := filepath.Join(home, ".agents", "skills", "waymark")
+			if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if name == "unmanaged directory" {
+				if err := os.Mkdir(destination, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(destination, "keep"), []byte("keep"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				target := skillTestSource(t)
+				skillTestSymlink(t, target, destination)
+			}
+			before, err := os.Lstat(destination)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmdSkill([]string{"install"}); err == nil {
+				t.Fatal("unmanaged destination was accepted")
+			}
+			after, err := os.Lstat(destination)
+			if err != nil || !os.SameFile(before, after) {
+				t.Fatalf("unmanaged destination changed: %v", err)
+			}
+		})
+	}
+}
+
+func TestSkillInstallOmitsArchive(t *testing.T) {
+	home := skillTestHome(t)
+	if err := cmdSkill([]string{"install"}); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(home, ".agents", "skills", "waymark", "references", "archive")
+	if _, err := os.Stat(archive); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("archive was shipped: %v", err)
+	}
+}
+
 func TestSkillInstallCodexHome(t *testing.T) {
 	home := skillTestHome(t)
 	codexHome := t.TempDir()
@@ -109,8 +199,7 @@ func TestSkillInstallRejectsArguments(t *testing.T) {
 	}{
 		{name: "missing subcommand", want: "install subcommand"},
 		{name: "unknown subcommand", args: []string{"remove"}, want: "install subcommand"},
-		{name: "missing source", args: []string{"install"}, want: "--source is required"},
-		{name: "empty source", args: []string{"install", "--source", ""}, want: "--source is required"},
+		{name: "empty source", args: []string{"install", "--source", ""}, want: "--source must not be empty"},
 		{name: "missing source value", args: []string{"install", "--source"}, want: "flag needs an argument"},
 		{name: "unknown client", args: []string{"install", "--source", "source", "--client", "other"}, want: "unsupported skill client"},
 		{name: "empty client", args: []string{"install", "--source", "source", "--client", ""}, want: "unsupported skill client"},
