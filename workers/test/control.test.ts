@@ -82,6 +82,9 @@ describe("discovery", () => {
       control_url: `http://${CONTROL_HOST}`,
       content_url: `http://${PUBLIC_HOST}`,
       device_authorization: true,
+      assets: true,
+      max_document_bytes: 1_000_000,
+      max_asset_bytes: 1_500_000,
     });
   });
 });

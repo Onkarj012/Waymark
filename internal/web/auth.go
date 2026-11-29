@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Onkarj012/Waymark/internal/asset"
 	"github.com/Onkarj012/Waymark/internal/store"
 )
 
@@ -77,6 +78,7 @@ func (s *Server) authenticate(r *http.Request) (credential, error) {
 func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"control_url": s.controlURL, "content_url": s.baseURL, "device_authorization": true,
+		"assets": true, "max_document_bytes": maxDocumentBytes, "max_asset_bytes": asset.MaxBytes,
 	})
 }
 

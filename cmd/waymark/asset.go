@@ -91,7 +91,7 @@ func cmdAssetUpload(args []string) error {
 			return fmt.Errorf("%s: asset is empty", path)
 		}
 		if len(data) > asset.MaxBytes {
-			return fmt.Errorf("%s: %s exceeds the %s asset limit; compress or resize it", path, humanSize(len(data)), humanSize(asset.MaxBytes))
+			return fmt.Errorf("%s: %s bytes exceeds the %s-byte limit; compress or resize it", path, commaSeparated(len(data)), commaSeparated(asset.MaxBytes))
 		}
 		pending = append(pending, pendingAsset{path: path, name: assetName, data: data})
 	}
@@ -120,6 +120,14 @@ func cmdAssetUpload(args []string) error {
 	}
 	printAssets(uploaded)
 	return nil
+}
+
+func commaSeparated(value int) string {
+	text := strconv.Itoa(value)
+	for i := len(text) - 3; i > 0; i -= 3 {
+		text = text[:i] + "," + text[i:]
+	}
+	return text
 }
 
 func printAssets(assets []assetResp) {

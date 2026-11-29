@@ -69,7 +69,7 @@ func TestConfiguredOriginValidationAndHostGating(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&discovery); err != nil {
 		t.Fatal(err)
 	}
-	if discovery["control_url"] != "http://control.localhost" || discovery["content_url"] != "http://pages.localhost" || discovery["device_authorization"] != true {
+	if discovery["control_url"] != "http://control.localhost" || discovery["content_url"] != "http://pages.localhost" || discovery["device_authorization"] != true || discovery["assets"] != true || discovery["max_document_bytes"] != float64(1_000_000) || discovery["max_asset_bytes"] != float64(1_500_000) {
 		t.Fatalf("discovery = %#v", discovery)
 	}
 }

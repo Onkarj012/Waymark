@@ -16,10 +16,11 @@ import (
 const doctorTestToken = "waymark_doctor.private-test-token"
 
 type doctorFixture struct {
-	control  *httptest.Server
-	content  *httptest.Server
-	info     authInfoResponse
-	override func(http.ResponseWriter, *http.Request, bool) bool
+	control      *httptest.Server
+	content      *httptest.Server
+	info         authInfoResponse
+	capabilities bool
+	override     func(http.ResponseWriter, *http.Request, bool) bool
 }
 
 func newDoctorFixture(t *testing.T) *doctorFixture {
@@ -29,7 +30,7 @@ func newDoctorFixture(t *testing.T) *doctorFixture {
 	t.Setenv("WAYMARK_TOKEN", doctorTestToken)
 	t.Setenv("WAYMARK_ADMIN_PASSCODE", "doctor-private-admin-secret")
 	expires := time.Now().UTC().Add(30 * 24 * time.Hour).Truncate(time.Second)
-	fixture := &doctorFixture{info: authInfoResponse{
+	fixture := &doctorFixture{capabilities: true, info: authInfoResponse{
 		OK: true, CredentialType: "device_token", Scopes: []string{"pages:read"}, ExpiresAt: &expires, Label: doctorTestToken,
 	}}
 	handler := func(control bool) http.Handler {
@@ -52,7 +53,17 @@ func newDoctorFixture(t *testing.T) *doctorFixture {
 			}
 			switch {
 			case r.URL.Path == "/.well-known/waymark":
-				json.NewEncoder(w).Encode(discoveryResponse{ControlURL: fixture.control.URL, ContentURL: fixture.content.URL, DeviceAuthorization: true})
+				json.NewEncoder(w).Encode(discoveryResponse{ControlURL: fixture.control.URL, ContentURL: fixture.content.URL, DeviceAuthorization: true, Assets: fixture.capabilities, MaxDocumentBytes: func() int {
+					if fixture.capabilities {
+						return 1_000_000
+					}
+					return 0
+				}(), MaxAssetBytes: func() int {
+					if fixture.capabilities {
+						return 1_500_000
+					}
+					return 0
+				}()})
 			case r.URL.Path == "/healthz":
 				io.WriteString(w, "ok")
 			case control && r.URL.Path == "/api/auth":
@@ -135,17 +146,36 @@ func TestDoctorHealthyJSONIsReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := decodeDoctorReport(t, output)
+	if report.SchemaVersion != 1 {
+		t.Fatalf("schema_version = %d, want 1", report.SchemaVersion)
+	}
+	for _, check := range report.Checks {
+		if check.Code == "" {
+			t.Fatalf("check %q has no stable code", check.Name)
+		}
+	}
 	if !report.OK || report.CLIVersion != version || report.Credential == nil || report.Credential.Type != "device_token" || !report.Credential.ExpiresAt.Equal(*fixture.info.ExpiresAt) {
 		t.Fatalf("unexpected report: %s", output)
 	}
 	for _, name := range []string{"configuration", "discovery", "origins", "authentication", "credential-expiry", "control-health", "content-health", "control-discovery", "content-discovery", "content-rejects-api", "control-rejects-pages"} {
 		requireDoctorCheck(t, report, name, "pass")
 	}
-	requireDoctorCheck(t, report, "site-isolation", "warn")
+	requireDoctorCheck(t, report, "site-isolation", "info")
 	after, err := os.ReadFile(configPath())
 	if err != nil || string(after) != string(before) {
 		t.Fatal("doctor changed saved configuration")
 	}
+}
+
+func TestDoctorWarnsWhenDiscoveryLacksAssetCapabilities(t *testing.T) {
+	fixture := newDoctorFixture(t)
+	fixture.capabilities = false
+	output, err := runDoctor(t, "--server", fixture.control.URL, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := decodeDoctorReport(t, output)
+	requireDoctorCheck(t, report, "assets", "warn")
 }
 
 func TestDoctorHumanOutput(t *testing.T) {
@@ -154,7 +184,7 @@ func TestDoctorHumanOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"CLI " + version, "PASS authentication", "WARN site-isolation", "same-site", "Scoped credential expires: " + fixture.info.ExpiresAt.Format(time.RFC3339)} {
+	for _, want := range []string{"CLI " + version, "PASS authentication", "INFO site-isolation", "same-site", "Scoped credential expires: " + fixture.info.ExpiresAt.Format(time.RFC3339)} {
 		if !strings.Contains(output, want) {
 			t.Errorf("output missing %q: %s", want, output)
 		}

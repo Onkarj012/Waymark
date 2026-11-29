@@ -19,6 +19,9 @@ type discoveryResponse struct {
 	ControlURL          string `json:"control_url"`
 	ContentURL          string `json:"content_url"`
 	DeviceAuthorization bool   `json:"device_authorization"`
+	Assets              bool   `json:"assets"`
+	MaxDocumentBytes    int    `json:"max_document_bytes"`
+	MaxAssetBytes       int    `json:"max_asset_bytes"`
 }
 
 type deviceCodeResponse struct {
@@ -68,10 +71,15 @@ func loginWithDevice(serverValue, deviceName string, readOnly bool) error {
 
 	discovery, err := discover(server)
 	if err != nil {
-		return fmt.Errorf("device discovery failed: %w; upgrade the Waymark deployment, then retry", err)
+		message := fmt.Sprintf("device discovery failed: %v", err)
+		var statusErr discoveryStatusError
+		if errors.As(err, &statusErr) && statusErr.status == http.StatusNotFound {
+			message += "; upgrade the Waymark deployment, then retry"
+		}
+		return errors.New(message)
 	}
 	if !discovery.DeviceAuthorization || discovery.ControlURL == "" {
-		return errors.New("this instance does not support device login; upgrade the Waymark deployment, then retry")
+		return errors.New("this instance does not support device login")
 	}
 	controlURL, err := normalizeServerURL(discovery.ControlURL)
 	if err != nil {
@@ -112,6 +120,10 @@ func loginWithDevice(serverValue, deviceName string, readOnly bool) error {
 	return nil
 }
 
+type discoveryStatusError struct{ status int }
+
+func (e discoveryStatusError) Error() string { return fmt.Sprintf("server returned HTTP %d", e.status) }
+
 func discover(server string) (discoveryResponse, error) {
 	resp, err := safeHTTPClient(15 * time.Second).Get(server + "/.well-known/waymark")
 	if err != nil {
@@ -119,7 +131,7 @@ func discover(server string) (discoveryResponse, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return discoveryResponse{}, fmt.Errorf("server returned HTTP %d", resp.StatusCode)
+		return discoveryResponse{}, discoveryStatusError{status: resp.StatusCode}
 	}
 	var discovery discoveryResponse
 	if err := json.NewDecoder(resp.Body).Decode(&discovery); err != nil {

@@ -561,6 +561,9 @@ func apiError(status int, data []byte) error {
 		Error string `json:"error"`
 	}
 	if json.Unmarshal(data, &e) == nil && e.Error != "" {
+		if status == http.StatusForbidden && e.Error == "insufficient_scope" {
+			return fmt.Errorf("server %d: %s (this device has read-only scope; log in again without --read-only)", status, e.Error)
+		}
 		return fmt.Errorf("server %d: %s", status, e.Error)
 	}
 	if status == http.StatusNotFound {
