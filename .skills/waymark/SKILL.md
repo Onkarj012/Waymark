@@ -195,15 +195,20 @@ Updates replace the whole document; there is no revision history.
    `waymark pull --output ./report.html PAGE_ID` (writes the HTML plus a
    `.source.json` sidecar with timestamp and checksum; both must be new).
    Do not run downloaded scripts outside a browser.
-2. Read the current `updated_at` from `waymark get --json <id>`.
-3. After approval, update with a compare-and-swap:
+2. Use the sidecar's `updated_at` as `EXPECTED_UPDATED_AT` for edits to that
+   downloaded HTML. For a local source you already maintain, use the timestamp
+   saved with that exact source version. Keep this timestamp while editing.
+   A fresh `waymark get --json <id>` can detect a change, but must not replace
+   the expected timestamp for stale HTML. If it differs, pull into new files
+   and reconcile your edits with that source first.
+3. After approval, update the edited file with a compare-and-swap:
 
 ```bash
-waymark update --json --if-updated-at "$EXPECTED_UPDATED_AT" <id> quarterly-review.html
+waymark update --json --if-updated-at "$EXPECTED_UPDATED_AT" <id> report.html
 ```
 
-On a 409 conflict, stop and reconcile with a fresh `get --json`; never
-overwrite an intervening change. Record the new `updated_at` from the JSON
+On a 409 conflict, pull the current HTML into new files and reconcile your
+edits. Retry with that pull's sidecar timestamp after approval. Record the new `updated_at` from the JSON
 response. Metadata-only updates omit the file. Never delete a page or asset
 unless the user asks.
 

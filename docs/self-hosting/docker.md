@@ -15,8 +15,8 @@ From the repository at `v0.4.0`:
 ```bash
 docker build -t waymark:v0.4.0 .
 mkdir -p data
-sudo chown 10001:10001 data
 chmod 700 data
+sudo chown 10001:10001 data
 ```
 
 Create `.env` outside the checkout, mode `0600`, with
@@ -102,11 +102,19 @@ Pause publishing jobs and stop Waymark to make a consistent backup of the
 whole directory, including any WAL and SHM files. Treat backups as credentials.
 
 ```bash
-docker compose stop waymark
-umask 077
-tar -czf waymark-backup.tar.gz data
-docker compose start waymark
+(
+  set -e
+  docker compose stop waymark
+  umask 077
+  sudo tar -czf - data > waymark-backup.tar.gz
+  docker compose start waymark
+)
 ```
+
+The shell creates the archive as your user with private permissions; `sudo`
+lets tar read UID 10001's directory. If any command fails, the subshell stops.
+If backup fails after shutdown, keep writers paused, remove the incomplete
+archive, and fix the error before restarting Waymark.
 
 To test restoration on a disposable copy, stop its Waymark service, extract the
 backup into its empty data directory, preserve UID 10001 ownership and mode,
