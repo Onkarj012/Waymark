@@ -1,0 +1,85 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "OBS-01",
+        "name": "Buoy Alpha",
+        "status": "Active",
+        "depth_m": 1840
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -42.5,
+          44.2
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "OBS-02",
+        "name": "Buoy Bravo",
+        "status": "Active",
+        "depth_m": 2410
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -38.1,
+          46.8
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "OBS-03",
+        "name": "Buoy Charlie",
+        "status": "Maintenance",
+        "depth_m": 3120
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -34.6,
+          43.5
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "OBS-04",
+        "name": "Buoy Delta",
+        "status": "Active",
+        "depth_m": 2760
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -31.2,
+          48.1
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "OBS-05",
+        "name": "Buoy Echo",
+        "status": "Active",
+        "depth_m": 1950
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -27.8,
+          45.4
+        ]
+      }
+    }
+  ]
+}
