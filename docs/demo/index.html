@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waymark: publish agent-written HTML as a link</title>
+<meta name="description" content="Waymark is a small self-hosted publisher for AI agents. The agent writes a complete HTML page and gets back an unguessable public link on an isolated content origin. Go and SQLite, or Cloudflare Workers and D1.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Waymark: publish agent-written HTML as a link">
+<meta property="og:description" content="Your agent writes a complete HTML page. One command turns it into a shareable link, with no template in the way.">
+<meta property="og:image" content="assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<style>
+:root{
+  --bg:#f6f3ec; --bg2:#ebe6da; --ink:#17181a; --ink2:#4a4d52; --line:#d7d1c2;
+  --accent:#0b6b57; --accent-ink:#ffffff; --warn:#c2410c;
+  --term:#14171a; --term-ink:#e7e4da; --term-dim:#8d9096; --term-hi:#7fd6b8;
+  --serif: "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+  --sans: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono: ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#101214; --bg2:#181b1e; --ink:#ecebe5; --ink2:#a6a9ae; --line:#2b2f33; --accent:#5fd0b0; --accent-ink:#06231b; --warn:#fb923c; --term:#0a0c0e; }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:1.0625rem/1.65 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration-color:var(--accent);text-underline-offset:.2em;text-decoration-thickness:2px}
+a:hover{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:3px}
+.skip{position:absolute;left:-999px;top:0;background:var(--ink);color:var(--bg);padding:.6rem 1rem;z-index:10}
+.skip:focus{left:0}
+.wrap{max-width:1120px;margin:0 auto;padding:0 clamp(1rem,4vw,2.5rem)}
+code,pre,kbd{font-family:var(--mono)}
+code{font-size:.88em;background:var(--bg2);border:1px solid var(--line);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.2rem 0}
+.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;letter-spacing:-.01em;text-decoration:none}
+.brand svg{width:26px;height:26px}
+nav ul{list-style:none;display:flex;gap:1.4rem;margin:0;padding:0;font-size:.95rem}
+nav a{text-decoration:none;color:var(--ink2)}
+nav a:hover{color:var(--accent)}
+@media(max-width:760px){nav li:not(:first-child){display:none}}
+.hero>*,.two>*,.grid>*{min-width:0}
+.hero{padding:clamp(2.5rem,8vw,6rem) 0 clamp(2rem,5vw,4rem);display:grid;gap:clamp(2rem,5vw,3.5rem);grid-template-columns:1.1fr .9fr;align-items:center}
+@media(max-width:900px){.hero{grid-template-columns:1fr}}
+.eyebrow{font:600 .78rem/1.3 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 1.2rem}
+h1{font:400 clamp(2.4rem,7vw,5rem)/1.02 var(--serif);letter-spacing:-.025em;margin:0 0 1.4rem;text-wrap:balance}
+h1 em{color:var(--accent);font-style:italic}
+.lede{font-size:clamp(1.1rem,2.2vw,1.3rem);color:var(--ink2);max-width:34em;margin:0 0 1.8rem}
+.cta{display:flex;flex-wrap:wrap;gap:.8rem}
+.btn{display:inline-block;padding:.85rem 1.3rem;border-radius:999px;font-weight:600;text-decoration:none;border:2px solid var(--ink)}
+.btn.p{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.p:hover{color:var(--accent-ink);filter:brightness(1.08)}
+.btn:not(.p):hover{background:var(--ink);color:var(--bg)}
+.term{background:var(--term);color:var(--term-ink);border-radius:14px;padding:1.1rem 1.2rem 1.3rem;font-size:.86rem;line-height:1.7;box-shadow:0 30px 60px -30px rgba(0,0,0,.45);overflow-x:auto;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.term .bar{display:flex;gap:6px;margin-bottom:.9rem}.term .bar i{width:10px;height:10px;border-radius:50%;background:#3a3f44}
+.term .d{color:var(--term-dim)}.term .h{color:var(--term-hi)}
+.term .cur{display:inline-block;width:.55em;height:1em;background:var(--term-hi);vertical-align:-.15em;animation:blink 1.1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+section{padding:clamp(2.5rem,7vw,5rem) 0;border-top:1px solid var(--line);scroll-margin-top:1rem}
+h2{font:400 clamp(1.8rem,4.5vw,3rem)/1.1 var(--serif);letter-spacing:-.02em;margin:0 0 1rem;text-wrap:balance}
+h3{font:700 1.05rem/1.3 var(--sans);margin:0 0 .4rem}
+.sub{color:var(--ink2);max-width:40em;margin:0 0 2.2rem}
+.small{font-size:.9rem;color:var(--ink2)}
+.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;counter-reset:s;list-style:none;padding:0;margin:0}
+.flow li{background:var(--bg);padding:1.4rem;counter-increment:s}
+.flow li::before{content:"0" counter(s);font:600 .8rem var(--mono);color:var(--accent);display:block;margin-bottom:.8rem}
+.flow p{margin:0;color:var(--ink2);font-size:.97rem}
+@media(max-width:760px){.flow{grid-template-columns:1fr}}
+.notice{display:flex;gap:.8rem;align-items:flex-start;background:var(--bg2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:1rem 1.2rem;margin:0 0 2rem;font-size:.95rem;color:var(--ink2);max-width:52em}
+.notice b{color:var(--ink)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(1rem,2.5vw,1.6rem);list-style:none;margin:0;padding:0}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.show{display:flex;flex-direction:column;background:var(--bg2);border:1px solid var(--line);border-radius:14px;overflow:hidden;transition:transform .25s,box-shadow .25s}
+.show:hover{transform:translateY(-3px);box-shadow:0 30px 60px -38px rgba(0,0,0,.55)}
+.show .thumb{display:block;aspect-ratio:1200/750;background:var(--bg);border-bottom:1px solid var(--line);overflow:hidden}
+.show .thumb img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+.show .body{padding:1.1rem 1.25rem 1.3rem;display:flex;flex-direction:column;gap:.55rem;flex:1}
+.kind{font:600 .72rem/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin:0}
+.show h3{font:400 1.45rem/1.15 var(--serif);letter-spacing:-.01em;margin:0}
+.show h3 a{text-decoration:none}
+.show h3 a:hover{text-decoration:underline}
+.show p{margin:0;color:var(--ink2);font-size:.95rem}
+.meta{display:flex;flex-wrap:wrap;gap:.4rem;margin:.2rem 0 0;padding:0;list-style:none}
+.meta li{font:500 .76rem/1 var(--mono);padding:.35rem .55rem;border:1px solid var(--line);border-radius:999px;color:var(--ink2);background:var(--bg)}
+.links{display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin-top:auto;padding-top:.5rem;font-weight:600;font-size:.94rem}
+.links a{text-decoration:none}
+.links a::after{content:" \2192"}
+.links a.alt{color:var(--accent)}
+.cloud{display:flex;flex-wrap:wrap;gap:.6rem;margin:0 0 1.6rem;padding:0;list-style:none}
+.cloud li{border:1.5px solid var(--ink);border-radius:999px;padding:.4rem 1rem;font-weight:600;font-size:.95rem}
+.cloud li:nth-child(3n+1){background:var(--ink);color:var(--bg)}
+.cloud li:nth-child(3n+2){border-color:var(--accent);color:var(--accent)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:clamp(1.5rem,4vw,3rem)}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:1rem;margin:0;padding:0;list-style:none}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:1.3rem}
+.card p{margin:0;color:var(--ink2);font-size:.96rem}
+.not{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0;padding:0;list-style:none}
+.not li{background:var(--bg);padding:1rem 1.2rem}
+.not b{display:block;font-weight:700;margin-bottom:.2rem}
+.not b::before{content:"\2715  ";color:var(--warn);font-weight:700}
+.not span{color:var(--ink2);font-size:.92rem}
+.faq{border-top:1px solid var(--line);max-width:52em}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{cursor:pointer;list-style:none;padding:1rem 2rem 1rem 0;font-weight:650;position:relative}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";position:absolute;right:.2rem;top:.85rem;font:400 1.4rem/1 var(--mono);color:var(--accent)}
+.faq details[open] summary::after{content:"\2212"}
+.faq details p{margin:0 0 1.1rem;color:var(--ink2)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem;margin:2rem 0 0;padding:0;list-style:none}
+.facts b{display:block;font:400 2rem/1 var(--serif);color:var(--accent);margin-bottom:.3rem}
+.facts span{font-size:.88rem;color:var(--ink2)}
+figure{margin:0}
+.diagram{width:100%;height:auto;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:.5rem}
+.diagram text{font-family:var(--mono);font-size:13px;fill:var(--ink)}
+.diagram .m{fill:var(--ink2)}.diagram .box{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+.diagram .ok{stroke:var(--accent);stroke-width:2;fill:none}.diagram .no{stroke:var(--warn);stroke-width:2;stroke-dasharray:5 4;fill:none}
+figcaption{font-size:.9rem;color:var(--ink2);margin-top:.7rem}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+caption{text-align:left;color:var(--ink2);padding-bottom:.6rem;font-size:.9rem}
+th,td{text-align:left;padding:.7rem .9rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+footer{border-top:1px solid var(--line);padding:2.5rem 0 3.5rem;color:var(--ink2);font-size:.92rem}
+footer p{margin:0 0 .4rem}
+@media(prefers-reduced-motion:no-preference){.hero>*{animation:up .7s both}.hero>*:nth-child(2){animation-delay:.12s}@keyframes up{from{opacity:0;transform:translateY(14px)}}}
+@media print{
+  :root{--bg:#fff;--bg2:#f4f4f4;--ink:#000;--ink2:#333;--line:#ccc;--accent:#0b6b57}
+  .skip,nav,.cta,.term .cur{display:none}
+  body{background:#fff;color:#000;font-size:11pt}
+  .term{box-shadow:none;border:1px solid #999;background:#fff;color:#000}.term .d,.term .h{color:#333}
+  .show,.card,.not li,section,figure{break-inside:avoid}
+  .show{box-shadow:none;transform:none}
+  .faq details::details-content{content-visibility:visible;display:block}
+  .faq summary::after{content:none}
+  .links a[href^="http"]::after{content:" (" attr(href) ")";font-weight:400}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+<header class="top">
+  <a class="brand" href="#top" id="top"><svg viewBox="0 0 32 32" role="img" aria-label="Waymark"><path d="M8 4v25" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M8 5h17l-4 6 4 6H8z" fill="var(--accent)"/></svg>Waymark</a>
+  <nav aria-label="Primary"><ul>
+    <li><a href="#showcase">Showcase</a></li><li><a href="#how">How it works</a></li><li><a href="#anything">Any page</a></li><li><a href="#security">Security</a></li><li><a href="#faq">FAQ</a></li><li><a href="#host">Self-host</a></li>
+  </ul></nav>
+</header>
+</div>
+
+<main id="main">
+<div class="wrap">
+<div class="hero">
+  <div>
+    <p class="eyebrow">Self-hosted · built for agents</p>
+    <h1>Your agent writes the page. <em>Waymark</em> gives it a link.</h1>
+    <p class="lede">Waymark stores one complete HTML document per page and serves it byte for byte from an isolated content origin. No template, no framework, no house style. The agent decides how the page looks.</p>
+    <div class="cta">
+      <a class="btn p" href="#showcase">Explore the showcase</a>
+      <a class="btn" href="compare.html">Same prompt, two agents</a>
+    </div>
+  </div>
+  <pre class="term" aria-label="Terminal example"><span class="bar" aria-hidden="true"><i></i><i></i><i></i></span><span class="d">$</span> waymark login --server https://pages.example.com
+<span class="d">Open this URL to approve the device:</span>
+<span class="d">https://control.example.com/activate?code=</span><span class="h">ABCD-EFGH</span>
+<span class="d">$</span> waymark asset upload --ttl 7 --json hero.webp
+<span class="d">$</span> waymark create --json --title "Q3 review" --ttl 7 page.html
+<span class="h">{ "url": "https://pages.example.com/p/aB3xK9…" }</span>
+<span class="d">$</span> <span class="cur" aria-hidden="true"></span></pre>
+</div>
+</div>
+
+<section id="how" aria-labelledby="how-h"><div class="wrap">
+  <h2 id="how-h">Three steps from output to link</h2>
+  <p class="sub">The agent does the design work. Waymark does storage, auth, and serving.</p>
+  <ol class="flow">
+    <li><h3>Write a full document</h3><p>A complete HTML page with a title and viewport: a memo, a dashboard, a map, a deck. Raw writes only; Waymark never rewrites it.</p></li>
+    <li><h3>Run <code>waymark create</code></h3><p>The CLI posts it to the control origin with a scoped device token. Add <code>--ttl 7</code> for a page that expires, or keep it permanent.</p></li>
+    <li><h3>Share the link</h3><p>You get a public, unguessable URL on the content origin. Anyone with the link can read it. Updates can use compare-and-swap, so agents don't overwrite each other's changes.</p></li>
+  </ol>
+</div></section>
+
+<section id="showcase" aria-labelledby="show-h"><div class="wrap">
+  <h2 id="show-h">What agents publish</h2>
+  <p class="sub">Four kinds of page, each one HTML document an agent wrote and published with one command. No template was involved; each agent made its own design choices.</p>
+  <p class="notice" role="note"><span><b>Synthetic sample data.</b> Every organization, person, and number on these pages is fictional. AI agents generated the pages by following the bundled Waymark skill. They are served from a read-only demo instance, which is not open for public publishing.</span></p>
+  <ul class="grid">
+    <li class="show">
+      <a class="thumb" href="incident-opus.html" tabindex="-1" aria-hidden="true"><img src="assets/shot-incident-opus.webp" width="1200" height="750" loading="lazy" alt=""></a>
+      <div class="body">
+        <p class="kind">Incident investigation</p>
+        <h3><a href="incident-opus.html">Kestrel Basket checkout latency postmortem</a></h3>
+        <p>A <code>checkout-api</code> release slows checkout. The report leads with impact and root cause, then the latency chart, timeline, and follow-up actions.</p>
+        <ul class="meta" aria-label="Details"><li>Claude Opus 5.5</li><li>chart · timeline · tables</li></ul>
+        <div class="links"><a href="incident-opus.html">Open the report</a><a class="alt" href="compare.html">Compare Opus vs. Neon</a></div>
+      </div>
+    </li>
+    <li class="show">
+      <a class="thumb" href="rollout.html" tabindex="-1" aria-hidden="true"><img src="assets/shot-rollout.webp" width="1200" height="750" loading="lazy" alt=""></a>
+      <div class="body">
+        <p class="kind">Field rollout map</p>
+        <h3><a href="rollout.html">City of Verdale EV fast-charger rollout</a></h3>
+        <p>A phase-two rollout status page with an interactive site map, per-site photos, and readiness by district.</p>
+        <ul class="meta" aria-label="Details"><li>Gemini 4 Neon</li><li>map · photos · status</li></ul>
+        <div class="links"><a href="rollout.html">Open the map</a></div>
+      </div>
+    </li>
+    <li class="show">
+      <a class="thumb" href="design-review.html" tabindex="-1" aria-hidden="true"><img src="assets/shot-design-review.webp" width="1200" height="750" loading="lazy" alt=""></a>
+      <div class="body">
+        <p class="kind">Hardware design review</p>
+        <h3><a href="design-review.html">Talonfield Kite-4 drone frame redesign</a></h3>
+        <p>A Rev B frame review with an interactive 3D model (GLB), a flight-test clip that streams with byte-range requests (WebM), and a spec comparison.</p>
+        <ul class="meta" aria-label="Details"><li>Claude Opus 5.5</li><li>3D model · video · specs</li></ul>
+        <div class="links"><a href="design-review.html">Open the review</a><a class="alt" href="design-review-slides.html">View as Reveal.js slides</a></div>
+      </div>
+    </li>
+    <li class="show">
+      <a class="thumb" href="gallery.html" tabindex="-1" aria-hidden="true"><img src="assets/shot-gallery.webp" width="1200" height="750" loading="lazy" alt=""></a>
+      <div class="body">
+        <p class="kind">Report-kinds gallery</p>
+        <h3><a href="gallery.html">19 live libraries in one page</a></h3>
+        <p>Every pinned recipe from the skill running side by side in one HTML document: charts, diagrams, maps, math, 3D, and in-browser SQL.</p>
+        <ul class="meta" aria-label="Details"><li>Gemini 4 Neon</li><li>19 pinned recipes</li></ul>
+        <div class="links"><a href="gallery.html">Open the gallery</a></div>
+      </div>
+    </li>
+  </ul>
+  <p class="small" style="margin:1.4rem 0 0">Published pages send <code>X-Frame-Options: DENY</code>, so these cards show screenshots rather than embedded iframes.</p>
+</div></section>
+
+<section id="anything" aria-labelledby="any-h"><div class="wrap">
+  <h2 id="any-h">No constraints on how a page is built</h2>
+  <p class="sub">Pages run full JavaScript on their own origin. The bundled agent skill carries pinned, checked CDN recipes so models reach for the right tool.</p>
+  <ul class="cloud" aria-label="Supported page technologies">
+    <li>Tailwind</li><li>Chart.js</li><li>ECharts</li><li>Vega-Lite</li><li>D3</li><li>Mermaid</li><li>Leaflet</li><li>MapLibre</li><li>Three.js</li><li>model-viewer</li><li>Reveal.js slides</li><li>KaTeX</li><li>DuckDB-WASM</li><li>Plain hand-written CSS</li>
+  </ul>
+  <div class="two">
+    <div>
+      <h3>Assets for everything that is not HTML</h3>
+      <p class="sub" style="margin-bottom:1rem">Upload images, fonts, data, 3D models, and media first, then reference the returned URLs from the page.</p>
+      <pre class="term" style="margin-bottom:0"><span class="d">$</span> waymark asset upload --ttl 7 --json \
+    hero.webp scene.glb sales.parquet
+<span class="d">→</span> <span class="h">https://pages.example.com/a/&lt;id&gt;/hero.webp</span></pre>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption>Asset types accepted, with limits from the skill</caption>
+        <thead><tr><th scope="col">Kind</th><th scope="col">Examples</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Images</th><td>png, jpg, webp, avif, svg, hdr</td></tr>
+          <tr><th scope="row">Data</th><td>json, csv, parquet, arrow, geojson</td></tr>
+          <tr><th scope="row">3D</th><td>glb, gltf, obj, stl, usdz</td></tr>
+          <tr><th scope="row">Media</th><td>mp4, webm, mp3, wav, vtt</td></tr>
+          <tr><th scope="row">Code and type</th><td>woff2, js, mjs, css, wasm</td></tr>
+          <tr><th scope="row">Limits</th><td>1,000,000 bytes per page, 1,500,000 per asset</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div></section>
+
+<section id="security" aria-labelledby="sec-h"><div class="wrap">
+  <h2 id="sec-h">Two origins, so a page cannot touch your tokens</h2>
+  <p class="sub">Published HTML is active content. Waymark keeps it away from anything that can write.</p>
+  <figure>
+    <svg class="diagram" viewBox="0 0 760 250" role="img" aria-labelledby="dt dd">
+      <title id="dt">Control origin and content origin</title>
+      <desc id="dd">The owner approves a device in the browser on the control origin. The agent CLI sends its token to the control origin only. Visitors read pages from the content origin, which refuses tokens.</desc>
+      <rect class="box" x="20" y="90" width="130" height="70" rx="8"/><text x="85" y="122" text-anchor="middle">Agent CLI</text><text class="m" x="85" y="142" text-anchor="middle">device token</text>
+      <rect class="box" x="310" y="20" width="200" height="90" rx="8"/><text x="410" y="52" text-anchor="middle">Control origin</text><text class="m" x="410" y="74" text-anchor="middle">API · /activate · admin</text><text class="m" x="410" y="94" text-anchor="middle">accepts tokens + cookie</text>
+      <rect class="box" x="310" y="140" width="200" height="90" rx="8"/><text x="410" y="172" text-anchor="middle">Content origin</text><text class="m" x="410" y="194" text-anchor="middle">/p/id · /a/id/name</text><text class="m" x="410" y="214" text-anchor="middle">read only, noindex</text>
+      <rect class="box" x="610" y="140" width="130" height="90" rx="8"/><text x="675" y="180" text-anchor="middle">Readers</text><text class="m" x="675" y="200" text-anchor="middle">with the link</text>
+      <rect class="box" x="610" y="20" width="130" height="90" rx="8"/><text x="675" y="58" text-anchor="middle">Owner</text><text class="m" x="675" y="78" text-anchor="middle">approves in</text><text class="m" x="675" y="94" text-anchor="middle">a browser</text>
+      <path class="ok" d="M150 110 L310 70"/><path class="ok" d="M610 65 L510 65"/><path class="ok" d="M610 185 L510 185"/>
+      <path class="no" d="M150 140 L310 180"/><text class="m" x="205" y="178" text-anchor="middle">refused (421)</text>
+    </svg>
+    <figcaption>The token only works on the control origin. Sending it to the content origin is refused. Misdirected hosts get HTTP 421.</figcaption>
+  </figure>
+  <ul class="cards" style="margin-top:2rem">
+    <li class="card"><h3>Scoped device tokens</h3><p>Each device logs in and the owner approves it in a browser. Tokens carry <code>pages:read</code> and <code>pages:write</code>, expire (90 days by default), and can be revoked. The agent never sees the admin passcode.</p></li>
+    <li class="card"><h3>Unguessable, not private</h3><p>Pages and assets are public to anyone with the link. Every response asks crawlers not to index it. Do not publish secrets.</p></li>
+    <li class="card"><h3>Immutable assets with a sandbox CSP</h3><p>Assets are never edited in place, are served with <code>nosniff</code>, and carry a sandbox CSP so opening one directly cannot run script. Pages themselves run full JavaScript.</p></li>
+    <li class="card"><h3>Hashed secrets</h3><p>The database stores only SHA-256 hashes of device and API secrets. Admin forms need a CSRF token and an exact origin match.</p></li>
+  </ul>
+
+  <h3 style="margin:2.6rem 0 .9rem;font:400 1.6rem/1.2 var(--serif)">What Waymark is not</h3>
+  <ul class="not">
+    <li><b>Not a Pages or Netlify replacement</b><span>It publishes single agent-written documents, not sites with builds and routing.</span></li>
+    <li><b>Not a multi-tenant host</b><span>One owner runs it and approves every device that can publish.</span></li>
+    <li><b>Not a CMS</b><span>There are no editors, drafts, or templates. The page is the HTML the agent wrote.</span></li>
+    <li><b>Not a private document store</b><span>Anyone with a link can read the page. There are no accounts for readers.</span></li>
+  </ul>
+</div></section>
+
+<section id="faq" aria-labelledby="faq-h"><div class="wrap">
+  <h2 id="faq-h">Questions people ask first</h2>
+  <div class="faq">
+    <details>
+      <summary>Is a page private?</summary>
+      <p>No. Anyone with the link can view it, like an unlisted video. Links carry about 71 bits of randomness, so they can't realistically be guessed. They can still be forwarded, unfurled by chat apps, or kept in browser history. Don't publish secrets.</p>
+    </details>
+    <details>
+      <summary>Will pages show up in search?</summary>
+      <p>Pages and assets send <code>X-Robots-Tag: noindex, nofollow</code>, so well-behaved crawlers won't index them even if a link leaks. That header is a request to crawlers, not access control.</p>
+    </details>
+    <details>
+      <summary>Can a published page steal my token?</summary>
+      <p>Pages run on the content origin. Tokens, admin sessions, and the API only work on the control origin, and each origin refuses the other's routes with HTTP 421. Admin cookies are host-only <code>__Host-</code> cookies, and admin forms check the exact origin and a CSRF token.</p>
+    </details>
+    <details>
+      <summary>Is published HTML sanitized?</summary>
+      <p>No. Publishers are trusted, which is what lets agents use any library. Only approve devices you trust to run JavaScript on your content origin.</p>
+    </details>
+    <details>
+      <summary>Can I roll back to an earlier version?</summary>
+      <p>No. Waymark keeps only the current version, and an update replaces it. Pass <code>--if-updated-at</code> to opt into compare-and-swap, so an update fails instead of overwriting a newer change, and use <code>waymark pull</code> to fetch the current source first.</p>
+    </details>
+    <details>
+      <summary>What does it cost to run?</summary>
+      <p>It runs on your own Cloudflare account, within the Free plan's daily request and D1 quotas. That suits personal use, not a business-critical service. You can also run the Go server with Docker or as a plain binary on any machine you control.</p>
+    </details>
+  </div>
+</div></section>
+
+<section id="host" aria-labelledby="host-h"><div class="wrap">
+  <h2 id="host-h">Run it where you want</h2>
+  <p class="sub">One Go binary with SQLite, or two Cloudflare Workers sharing a D1 database. Either way you keep two origins.</p>
+  <div class="two">
+    <div class="card"><h3>Go server + SQLite</h3><p>Pure-Go SQLite, a single database file, a <code>Dockerfile</code>, and no blob store. Put it behind any reverse proxy with two hostnames, one for control and one for content.</p></div>
+    <div class="card"><h3>Cloudflare Workers + D1</h3><p>A control worker and a content worker on Cloudflare's free tier, on your own account, using <code>workers.dev</code> subdomains. No domain purchase required. Custom domains are optional.</p></div>
+  </div>
+  <pre class="term" style="margin-top:1.5rem" aria-label="Install and connect"><span class="d"># install the CLI (or download a prebuilt binary from GitHub Releases)</span>
+<span class="d">$</span> go install github.com/Onkarj012/Waymark/cmd/waymark@v0.4.0
+<span class="d"># add the skill for Claude Code (use --client codex for Codex)</span>
+<span class="d">$</span> waymark skill install --client claude
+<span class="d">$</span> waymark login --server https://pages.example.com
+<span class="d">$</span> waymark status   <span class="d"># Auth: authenticated</span></pre>
+  <p class="small" style="margin:1rem 0 0">The skill installs for Claude Code and Codex. Any other agent that can run a CLI can call <code>waymark</code> directly.</p>
+  <ul class="facts" aria-label="Key facts">
+    <li><b>2</b><span>origins: control and content</span></li>
+    <li><b>1</b><span>HTML document per page</span></li>
+    <li><b>0</b><span>themes forced on your page</span></li>
+  </ul>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <p>Waymark is an open-source project (MIT). This page is itself a Waymark page.</p>
+  <p>Source and releases: <a href="https://github.com/Onkarj012/Waymark">github.com/Onkarj012/Waymark</a></p>
+</div></footer>
+</body>
+</html>

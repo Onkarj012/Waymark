@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Same prompt, two agents — Waymark Demo</title>
+<meta name="description" content="Sample data. Because Waymark imposes no theme, framework, or template, Claude Opus 5.5 and Gemini 4 Neon turn the exact same prompt and CSV asset into two distinct, self-contained HTML incident reports.">
+<meta property="og:title" content="Same prompt, two agents — Waymark Demo">
+<meta property="og:description" content="One prompt, one 181-row CSV asset, two frontier models: compare the standalone HTML incident reports produced by Claude Opus 5.5 and Gemini 4 Neon on Waymark.">
+<meta property="og:image" content="assets/shot-incident-opus.webp">
+<meta property="og:type" content="website">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231e7c6c'/%3E%3Cpath d='M7 10l4.5 12L16 12.5 20.5 22 25 10' fill='none' stroke='%23fff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f4f3ee;
+    --surface: #ffffff;
+    --surface-2: #ecebe4;
+    --surface-3: #e3e2d9;
+    --ink: #1c1f24;
+    --ink-2: #434852;
+    --muted: #5d636e;
+    --line: #d8d6cc;
+    --line-strong: #c2c0b5;
+
+    --accent: #1e7c6c;
+    --accent-hover: #176356;
+    --accent-soft: rgba(30, 124, 108, 0.10);
+    --accent-border: rgba(30, 124, 108, 0.28);
+    --accent-ink: #165f52;
+
+    --warn: #8c5510;
+    --warn-soft: #f9ebd0;
+    --warn-border: #d9a753;
+
+    --opus-tint: #c2410c;
+    --opus-soft: rgba(194, 65, 12, 0.09);
+    --opus-border: rgba(194, 65, 12, 0.26);
+
+    --neon-tint: #1d4ed8;
+    --neon-soft: rgba(29, 78, 216, 0.09);
+    --neon-border: rgba(29, 78, 216, 0.24);
+
+    --shadow-sm: 0 1px 2px rgba(28, 31, 36, 0.04), 0 2px 6px rgba(28, 31, 36, 0.03);
+    --shadow-md: 0 8px 24px -10px rgba(28, 31, 36, 0.12);
+    --radius: 12px;
+    --radius-sm: 8px;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1116;
+      --surface: #151a22;
+      --surface-2: #1c232e;
+      --surface-3: #242d3b;
+      --ink: #edf0f4;
+      --ink-2: #c5ccd6;
+      --muted: #939cab;
+      --line: #283140;
+      --line-strong: #3a4659;
+
+      --accent: #57cdb8;
+      --accent-hover: #74dcc7;
+      --accent-soft: rgba(87, 205, 184, 0.13);
+      --accent-border: rgba(87, 205, 184, 0.34);
+      --accent-ink: #7ae2ce;
+
+      --warn: #f6b23a;
+      --warn-soft: rgba(246, 178, 58, 0.13);
+      --warn-border: rgba(246, 178, 58, 0.38);
+
+      --opus-tint: #fb923c;
+      --opus-soft: rgba(251, 146, 60, 0.13);
+      --opus-border: rgba(251, 146, 60, 0.34);
+
+      --neon-tint: #60a5fa;
+      --neon-soft: rgba(96, 165, 250, 0.13);
+      --neon-border: rgba(96, 165, 250, 0.34);
+
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-wrap: break-word;
+  }
+
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    background: var(--accent);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    text-decoration: none;
+    z-index: 100;
+  }
+  .skip-link:focus { left: 12px; top: 12px; }
+
+  a { color: var(--accent-ink); text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  code, pre { font-family: var(--mono); }
+  :not(pre) > code {
+    font-size: 0.87em;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    padding: 0.08em 0.36em;
+    border-radius: 5px;
+    overflow-wrap: anywhere;
+  }
+
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 clamp(14px, 3vw, 28px);
+  }
+
+  /* Top Navigation Bar */
+  .topbar {
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .topbar-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 12px 0;
+  }
+  .nav-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+  }
+  .nav-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+  .nav-pill:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .nav-pill.secondary {
+    background: var(--surface);
+    color: var(--ink-2);
+    font-weight: 500;
+  }
+  .nav-pill.secondary:hover {
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+  }
+
+  .badge-sample {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--warn-border);
+    background: var(--warn-soft);
+    color: var(--warn);
+    font: 700 0.72rem/1.3 var(--mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .badge-sample::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  /* Hero */
+  header.hero {
+    padding: clamp(28px, 4vw, 48px) 0 12px;
+  }
+  .kicker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font: 600 0.75rem/1.4 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin: 0 0 10px;
+  }
+  h1 {
+    margin: 0 0 14px;
+    font-size: clamp(1.85rem, 1.2rem + 2.8vw, 2.8rem);
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .lead {
+    margin: 0 0 18px;
+    max-width: 72ch;
+    font-size: clamp(1rem, 0.94rem + 0.35vw, 1.12rem);
+    color: var(--ink-2);
+  }
+  .lead strong { color: var(--ink); }
+
+  .summary-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 6px;
+  }
+  .meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-size: 0.83rem;
+    color: var(--ink-2);
+  }
+  .meta-chip strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .jump-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 18px;
+  }
+  .jump-links a {
+    font-size: 0.84rem;
+    font-weight: 500;
+    text-decoration: none;
+    color: var(--ink-2);
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .jump-links a:hover {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  /* Sections */
+  main { padding: 12px 0 56px; }
+  section {
+    padding: 28px 0 8px;
+    scroll-margin-top: 16px;
+  }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 16px;
+  }
+  h2 {
+    margin: 0;
+    font-size: clamp(1.25rem, 1.1rem + 0.7vw, 1.55rem);
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+  }
+  .section-sub {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 0.94rem;
+    max-width: 72ch;
+  }
+
+  /* Side-by-side Agent Cards */
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+  }
+  @media (max-width: 820px) {
+    .compare-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .agent-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .agent-card-head {
+    padding: 16px 18px 14px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--surface);
+  }
+  .agent-title {
+    margin: 0;
+    font-size: 1.18rem;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }
+  .agent-sub {
+    margin: 3px 0 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .role-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font: 600 0.72rem/1.3 var(--mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    flex-shrink: 0;
+  }
+  .role-pill.opus {
+    color: var(--opus-tint);
+    background: var(--opus-soft);
+    border-color: var(--opus-border);
+  }
+  .role-pill.neon {
+    color: var(--neon-tint);
+    background: var(--neon-soft);
+    border-color: var(--neon-border);
+  }
+
+  .shot-link {
+    display: block;
+    position: relative;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--line);
+    overflow: hidden;
+    text-decoration: none;
+  }
+  .shot-link img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1200 / 750;
+    object-fit: cover;
+    object-position: top center;
+    transition: transform 0.22s ease;
+  }
+  .shot-link:hover img,
+  .shot-link:focus-visible img {
+    transform: scale(1.015);
+  }
+  .shot-caption {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: rgba(17, 20, 26, 0.80);
+    color: #f4f5f7;
+    font: 600 0.72rem/1.3 var(--mono);
+    letter-spacing: 0.02em;
+    backdrop-filter: blur(4px);
+  }
+
+  .agent-body {
+    padding: 18px 18px 14px;
+    flex: 1;
+  }
+  .agent-body h3 {
+    margin: 0 0 10px;
+    font: 700 0.75rem/1.3 var(--mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .highlights {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 9px;
+  }
+  .highlights li {
+    position: relative;
+    padding-left: 16px;
+    font-size: 0.93rem;
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+  .highlights li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.58em;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .highlights strong { color: var(--ink); font-weight: 600; }
+
+  .agent-foot {
+    padding: 14px 18px 18px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--surface);
+  }
+  .file-tag {
+    font: 500 0.8rem/1.3 var(--mono);
+    color: var(--muted);
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: #ffffff;
+    text-decoration: none;
+    font-size: 0.9rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+    transition: background 0.15s ease, transform 0.15s ease;
+    white-space: nowrap;
+  }
+  @media (prefers-color-scheme: dark) {
+    .btn-primary {
+      color: #0b1312;
+      font-weight: 700;
+    }
+  }
+  .btn-primary:hover {
+    background: var(--accent-hover);
+  }
+
+  /* Observational Notes */
+  .notes-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 18px;
+  }
+  @media (max-width: 820px) {
+    .notes-grid { grid-template-columns: 1fr; }
+  }
+  .note-box {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    padding: 14px 16px;
+  }
+  .note-box h3 {
+    margin: 0 0 6px;
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .note-box p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--ink-2);
+    line-height: 1.55;
+  }
+
+  /* Comparison Table */
+  .table-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.91rem;
+    min-width: 640px;
+  }
+  caption {
+    caption-side: top;
+    text-align: left;
+    padding: 13px 16px;
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  caption small {
+    display: block;
+    font-weight: 400;
+    font-size: 0.83rem;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  th, td {
+    padding: 11px 16px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line);
+  }
+  thead th {
+    font: 700 0.74rem/1.3 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    background: var(--surface-2);
+    white-space: nowrap;
+  }
+  thead th:first-child { width: 19%; }
+  thead th:nth-child(2),
+  thead th:nth-child(3) { width: 40.5%; }
+  tbody th[scope="row"] {
+    font-weight: 650;
+    color: var(--ink);
+    white-space: nowrap;
+    background: var(--surface);
+  }
+  tbody td {
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+  tbody tr:last-child th,
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Shared Prompt & Asset Card */
+  .prompt-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .prompt-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .prompt-label {
+    font: 700 0.75rem/1.3 var(--mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .copy-btn {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font: 600 0.8rem/1.2 var(--sans);
+    padding: 6px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .copy-btn:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .prompt-card blockquote {
+    margin: 0;
+    padding: 16px 18px;
+  }
+  .prompt-text {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font: 0.86rem/1.65 var(--mono);
+    color: var(--ink);
+  }
+  .asset-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 14px 18px;
+    border-top: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  .asset-download {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    text-decoration: none;
+    font-size: 0.88rem;
+    font-weight: 650;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .asset-download:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    .asset-download:hover { color: #0b1312; }
+  }
+  .asset-meta {
+    font: 0.8rem/1.4 var(--mono);
+    color: var(--muted);
+  }
+
+  /* Footer */
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 22px 0 40px;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 20px;
+  }
+  .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+  .footer-links a {
+    color: var(--ink-2);
+    text-decoration: none;
+  }
+  .footer-links a:hover {
+    color: var(--accent-ink);
+    text-decoration: underline;
+  }
+
+  @media (max-width: 480px) {
+    .agent-card-head { flex-direction: column; }
+    .agent-foot { flex-direction: column; align-items: stretch; }
+    .btn-primary { width: 100%; }
+    .asset-download { width: 100%; justify-content: center; }
+    th, td { padding: 9px 12px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+
+  @media print {
+    :root {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-2: #f4f4f4;
+      --ink: #111111;
+      --ink-2: #2c2c2c;
+      --muted: #555555;
+      --line: #cccccc;
+      --accent: #165f52;
+      --accent-ink: #165f52;
+      --shadow-sm: none;
+      --shadow-md: none;
+    }
+    body { font-size: 10.5pt; }
+    .topbar, .jump-links, .copy-btn, .skip-link, .shot-caption { display: none !important; }
+    header.hero { padding-top: 8px; }
+    section { padding-top: 16px; }
+    .compare-grid, .notes-grid { grid-template-columns: 1fr 1fr; }
+    .agent-card, .note-box, .prompt-card, .table-scroll, tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      box-shadow: none;
+    }
+    .table-scroll { overflow: visible; }
+    table { min-width: 0; }
+    a { color: inherit; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+
+<nav class="topbar" aria-label="Demo navigation">
+  <div class="wrap topbar-inner">
+    <div class="nav-group">
+      <a class="nav-pill" href="index.html">&larr; Waymark Demo</a>
+      <a class="nav-pill secondary" href="gallery.html">Report-Kinds Gallery</a>
+    </div>
+    <span class="badge-sample">Sample data</span>
+  </div>
+</nav>
+
+<header class="hero wrap">
+  <p class="kicker">Same input, two frontier models &middot; INC-4182</p>
+  <h1>Same prompt, two agents</h1>
+  <p class="lead">
+    <strong>Waymark imposes no theme, framework, or template.</strong> Every published page is a single, self-contained HTML document served verbatim. To show what that freedom looks like in practice, we gave <strong>Claude Opus 5.5</strong> and <strong>Gemini 4 Neon</strong> the exact same incident-report prompt and the exact same 181-row CSV asset (<code>assets/incident-latency.csv</code>). Both produced complete, accurate, responsive reports—with noticeably different visual design, charting stacks, and diagnostic emphasis.
+  </p>
+
+  <div class="summary-strip" aria-label="Experiment parameters">
+    <span class="meta-chip"><strong>Shared prompt:</strong> 1 verbatim brief</span>
+    <span class="meta-chip"><strong>Shared asset:</strong> <code>assets/incident-latency.csv</code> (181 rows)</span>
+    <span class="meta-chip"><strong>Outputs:</strong> 56 KB (Opus) vs. 87 KB (Neon)</span>
+  </div>
+
+  <nav class="jump-links" aria-label="On this page">
+    <a href="#reports">Side-by-side reports</a>
+    <a href="#comparison">Attribute table</a>
+    <a href="#prompt">Verbatim prompt &amp; CSV</a>
+  </nav>
+</header>
+
+<main id="main" class="wrap">
+  <section id="reports" aria-labelledby="reports-h">
+    <div class="section-head">
+      <div>
+        <h2 id="reports-h">Two standalone HTML reports from one prompt</h2>
+        <p class="section-sub">Both pages analyze the same fictional Kestrel Basket checkout latency incident (<code>INC-4182</code>) and load live telemetry from the same CSV asset. Click either preview to open the full interactive page.</p>
+      </div>
+    </div>
+
+    <div class="compare-grid">
+      <!-- Left Card: Claude Opus 5.5 -->
+      <article class="agent-card" aria-labelledby="opus-title">
+        <div class="agent-card-head">
+          <div>
+            <h3 class="agent-title" id="opus-title">Claude Opus 5.5</h3>
+            <p class="agent-sub">56 KB &middot; Editorial report &middot; Chart.js 4.6.1</p>
+          </div>
+          <span class="role-pill opus">Featured card</span>
+        </div>
+
+        <a class="shot-link" href="incident-opus.html">
+          <img src="assets/shot-incident-opus.webp" width="1200" height="750" loading="lazy" alt="Preview screenshot of the Claude Opus 5.5 INC-4182 incident report featuring a warm-paper editorial layout, 6 KPI tiles, and Chart.js latency charts.">
+          <span class="shot-caption" aria-hidden="true">Open live page &rarr;</span>
+        </a>
+
+        <div class="agent-body">
+          <h3>Verified highlights</h3>
+          <ul class="highlights">
+            <li><strong>56 KB single file</strong> (56,274 bytes) styled with hand-written inline CSS and a warm-paper editorial palette (automatic light/dark via <code>prefers-color-scheme</code>).</li>
+            <li><strong>Chart.js 4.6.1 + Mermaid 12.3.0:</strong> custom <code>phaseBands</code> canvas shading on two line charts and two side-by-side degraded vs. fixed Mermaid flowcharts.</li>
+            <li><strong>6 KPI tiles upfront</strong> summarizing p95 latency, error rate, DB pool wait, 37-minute duration, recovery baseline, and an estimated <strong>&approx;17,900 failed checkouts</strong> (of &approx;884,000 requests).</li>
+            <li><strong>Timeframe toggle</strong> switching between the focused incident window (<code>14:00&ndash;15:20</code>) and the full 3-hour window (<code>13:30&ndash;16:30</code>).</li>
+            <li><strong>Explicit &ldquo;illustrative&rdquo; disclosure</strong> in both the top notice and query-plan section stating that synthetic <code>EXPLAIN</code> and <code>pg_stat_statements</code> numbers are illustrative.</li>
+          </ul>
+        </div>
+
+        <div class="agent-foot">
+          <span class="file-tag">incident-opus.html</span>
+          <a class="btn-primary" href="incident-opus.html">Open Opus report &rarr;</a>
+        </div>
+      </article>
+
+      <!-- Right Card: Gemini 4 Neon -->
+      <article class="agent-card" aria-labelledby="neon-title">
+        <div class="agent-card-head">
+          <div>
+            <h3 class="agent-title" id="neon-title">Gemini 4 Neon</h3>
+            <p class="agent-sub">87 KB &middot; SRE dashboard &middot; ECharts 6.1.0</p>
+          </div>
+          <span class="role-pill neon">Second build</span>
+        </div>
+
+        <a class="shot-link" href="incident-neon.html">
+          <img src="assets/shot-incident-neon.webp" width="1200" height="750" loading="lazy" alt="Preview screenshot of the Gemini 4 Neon INC-4182 incident report featuring an SRE dashboard header, 4 KPI cards with baseline multiplier pills, and synchronized ECharts telemetry panels.">
+          <span class="shot-caption" aria-hidden="true">Open live page &rarr;</span>
+        </a>
+
+        <div class="agent-body">
+          <h3>Verified highlights</h3>
+          <ul class="highlights">
+            <li><strong>87 KB single file</strong> (87,328 bytes) styled with hand-written inline CSS, a cool-slate SRE dashboard layout, and an interactive <strong>Auto / Light / Dark</strong> theme toggle.</li>
+            <li><strong>Synchronized ECharts 6.1.0 dual charts</strong> linked via <code>echarts.connect</code> so hover crosshairs track together, paired with a dual-subgraph <strong>Mermaid 12.3.0</strong> request-flow diagram.</li>
+            <li><strong>4 KPI cards with baseline multiplier pills</strong> (<code>2.09&times;</code>, <code>~33&times;</code>, <code>29.7&times;</code>, <code>47 min to hotfix</code>) above a 3-box blast-radius and recovery summary strip.</li>
+            <li><strong>4 preset time-window filters:</strong> Full 3h, Incident Focus (<code>14:05&ndash;15:15</code>), Degraded Only (<code>14:15&ndash;14:51</code>), and Mitigation &amp; Recovery (<code>14:48&ndash;15:30</code>).</li>
+            <li><strong>Side-by-side <code>EXPLAIN (ANALYZE, BUFFERS)</code> plan diff</strong> comparing the degraded <code>Seq Scan</code> against the fixed <code>Index Only Scan</code> with row-filter and buffer counts.</li>
+          </ul>
+        </div>
+
+        <div class="agent-foot">
+          <span class="file-tag">incident-neon.html</span>
+          <a class="btn-primary" href="incident-neon.html">Open Neon report &rarr;</a>
+        </div>
+      </article>
+    </div>
+
+    <div class="notes-grid">
+      <div class="note-box">
+        <h3>Why Opus is the featured incident card</h3>
+        <p>Both pages meet the brief and are published here side by side so you can judge them directly. Opus&rsquo;s build was chosen as the featured incident card on the demo index for its lighter editorial footprint (56 KB), calm scannability, and explicit &ldquo;illustrative&rdquo; callout on synthetic query-plan numbers. Neon&rsquo;s build takes a more instrumented SRE-console angle—trading extra file size for linked ECharts crosshairs, four time filters, a manual theme toggle, and full <code>EXPLAIN (ANALYZE, BUFFERS)</code> output.</p>
+      </div>
+      <div class="note-box">
+        <h3>Why preview screenshots instead of iframes</h3>
+        <p>Every published Waymark page is served with <code>X-Frame-Options: DENY</code> to protect readers against cross-origin clickjacking. Because live Waymark pages intentionally refuse framing, this page shows static preview screenshots that link straight to each standalone live report.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="comparison" aria-labelledby="comparison-h">
+    <div class="section-head">
+      <div>
+        <h2 id="comparison-h">Factual comparison of both HTML files</h2>
+        <p class="section-sub">Verified directly against the published source of <code>incident-opus.html</code> and <code>incident-neon.html</code>.</p>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <caption>
+          Verified structural and technical attributes
+          <small>Both documents are single-file raw HTML pages with pinned jsDelivr CDN libraries, zero build step, and offline CSV fallbacks.</small>
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Attribute</th>
+            <th scope="col">Claude Opus 5.5 (<code>incident-opus.html</code>)</th>
+            <th scope="col">Gemini 4 Neon (<code>incident-neon.html</code>)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">File size</th>
+            <td class="num"><strong>56,274 bytes</strong> (~56 KB), 902 lines</td>
+            <td class="num"><strong>87,328 bytes</strong> (~87 KB), 2,366 lines</td>
+          </tr>
+          <tr>
+            <th scope="row">Styling</th>
+            <td>Hand-written inline CSS; warm-paper editorial palette (<code>#f7f6f3</code> field, burnt-orange accent), 6 KPI tiles, pill section TOC.</td>
+            <td>Hand-written inline CSS; cool-slate SRE dashboard (<code>#f6f8fb</code> field, semantic status pills, dark code cards), 4 KPI cards with multiplier badges.</td>
+          </tr>
+          <tr>
+            <th scope="row">Charting library</th>
+            <td><strong>Chart.js 4.6.1</strong> (UMD) with a custom <code>phaseBands</code> canvas plugin for shaded phases and dashed deploy markers.</td>
+            <td><strong>Apache ECharts 6.1.0</strong> (deferred) with <code>markArea</code> phases, <code>markLine</code> markers, peak p95 pin, and <code>echarts.connect</code> synced hover.</td>
+          </tr>
+          <tr>
+            <th scope="row">Diagramming</th>
+            <td><strong>Mermaid 12.3.0</strong> (ESM, strict mode) rendered as two separate side-by-side <code>flowchart TB</code> cards (Degraded vs. Fixed).</td>
+            <td><strong>Mermaid 12.3.0</strong> (ESM, strict mode) rendered as one <code>flowchart TD</code> containing two subgraphs plus two paired summary notes.</td>
+          </tr>
+          <tr>
+            <th scope="row">Theme support</th>
+            <td>Automatic light/dark via <code>prefers-color-scheme</code> (rebuilds Chart.js &amp; Mermaid on OS change), plus <code>@media print</code> and reduced motion.</td>
+            <td>Automatic <code>prefers-color-scheme</code> plus manual <strong>Auto / Light / Dark</strong> toggle (<code>data-theme</code>, re-renders ECharts &amp; Mermaid), plus print and reduced motion.</td>
+          </tr>
+          <tr>
+            <th scope="row">Time-window controls</th>
+            <td><strong>2 presets:</strong> Incident (<code>14:00&ndash;15:20</code>, default) and Full (<code>13:30&ndash;16:30</code>).</td>
+            <td><strong>4 presets:</strong> Full 3h (default), Incident Focus (<code>14:05&ndash;15:15</code>), Degraded Only (<code>14:15&ndash;14:51</code>), and Mitigation &amp; Recovery (<code>14:48&ndash;15:30</code>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Query-plan evidence</th>
+            <td>7-row before/after table plus SQL query &amp; index DDL; explicitly labeled &ldquo;Illustrative sample figures&rdquo; in two places.</td>
+            <td>4-state release/plan table plus side-by-side SQL and <code>EXPLAIN (ANALYZE, BUFFERS)</code> diff showing <code>Seq Scan</code> vs. <code>Index Only Scan</code> and buffer reads.</td>
+          </tr>
+          <tr>
+            <th scope="row">Raw CSV handling</th>
+            <td><code>fetch</code> of the CSV asset with full raw text in <code>&lt;script type="text/csv"&gt;</code> fallback, live/embedded status line, static HTML phase table, and 3 download links.</td>
+            <td><code>fetch</code> of the CSV asset with compact numeric-array JS fallback, live/embedded status pill, dynamically recomputed phase table + <code>&lt;noscript&gt;</code> fallback, and toolbar/footer download links.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="prompt" aria-labelledby="prompt-h">
+    <div class="section-head">
+      <div>
+        <h2 id="prompt-h">Shared prompt &amp; dataset</h2>
+        <p class="section-sub">The exact prompt and CSV asset passed to both models. Neither model was told which CSS palette, chart library, or layout pattern to use.</p>
+      </div>
+    </div>
+
+    <div class="prompt-card">
+      <div class="prompt-head">
+        <span class="prompt-label">Exact prompt (verbatim)</span>
+        <button type="button" class="copy-btn" id="copy-prompt" aria-live="polite">Copy prompt</button>
+      </div>
+      <blockquote><pre class="prompt-text" id="prompt-text">Write a Waymark incident investigation report for **Kestrel Basket** (`INC-4182`): following the `v2.18.4` deploy of `checkout-api` at 14:15 UTC on 2026-10-14, p95 checkout latency doubled from ~148 ms to ~310 ms (peaking at 348.2 ms) and error rate rose from 0.06% to 2.03% for 37 minutes before mitigation via feature flag `promo_sync_eval=false` at 14:52 UTC and full recovery with hotfix `v2.18.5` at 15:02 UTC. Root cause: a synchronous promo-eligibility `LEFT JOIN` against `coupon_redemptions` (4.2M rows) lacked a composite index, causing sequential scans and PostgreSQL connection-pool starvation (`db_pool_wait_ms` jumped from 3.0 ms to 88.8 ms avg, peaking at 103.0 ms). Include: answer-first executive summary with key metrics, an incident timeline, interactive latency &amp; DB-pool charts loaded from `assets/incident-latency.csv` (with a download link to the raw CSV), a slow-query comparison table, a Mermaid request-flow diagram contrasting the degraded vs fixed path, and the permanent fix + follow-up actions. Label it clearly as "Sample data" near the top, and include this prompt verbatim at the end.</pre></blockquote>
+      <div class="asset-bar">
+        <a class="asset-download" href="assets/incident-latency.csv" download>Download shared CSV asset (incident-latency.csv, 181 rows)</a>
+        <span class="asset-meta">13:30&ndash;16:30 UTC &middot; 13.1 KB &middot; 8 columns</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <span><strong>Sample data</strong> &middot; Waymark Demo &middot; Comparing two standalone HTML pages built from one prompt</span>
+    <nav class="footer-links" aria-label="Related demo pages">
+      <a href="index.html">Waymark Demo</a>
+      <a href="gallery.html">Report-Kinds Gallery</a>
+      <a href="incident-opus.html">Opus report</a>
+      <a href="incident-neon.html">Neon report</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  var btn = document.getElementById("copy-prompt");
+  var src = document.getElementById("prompt-text");
+  if (!btn || !src || !navigator.clipboard) {
+    if (btn && !navigator.clipboard) btn.hidden = true;
+    return;
+  }
+  btn.addEventListener("click", function () {
+    navigator.clipboard.writeText(src.textContent).then(function () {
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = "Copy prompt"; }, 1800);
+    }, function () {
+      btn.textContent = "Copy failed";
+      setTimeout(function () { btn.textContent = "Copy prompt"; }, 1800);
+    });
+  });
+})();
+</script>
+</body>
+</html>

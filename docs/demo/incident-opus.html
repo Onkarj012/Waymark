@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INC-4182 · Checkout latency after checkout-api v2.18.4 · Kestrel Basket</title>
+<meta name="description" content="Sample data. checkout-api v2.18.4 doubled p95 checkout latency (148 → 310 ms) and raised errors to 2.03% for 37 minutes. Cause: an unindexed promo-eligibility LEFT JOIN starved the PostgreSQL pool. Fixed in v2.18.5.">
+<meta property="og:title" content="INC-4182 · Checkout latency after checkout-api v2.18.4">
+<meta property="og:description" content="Sample data. p95 148 → 310 ms, errors 0.06% → 2.03% for 37 min. Unindexed LEFT JOIN on coupon_redemptions starved the DB pool. Fixed in v2.18.5.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root {
+    --bg: #f7f6f3;
+    --surface: #ffffff;
+    --surface-2: #f0eee9;
+    --ink: #1b1d21;
+    --ink-2: #4a4f57;
+    --muted: #6b7079;
+    --line: #dedbd3;
+    --accent: #c2410c;
+    --accent-soft: rgba(194, 65, 12, 0.10);
+    --bad: #b91c1c;
+    --bad-soft: rgba(185, 28, 28, 0.09);
+    --warn: #a16207;
+    --warn-soft: rgba(202, 138, 4, 0.13);
+    --good: #15803d;
+    --good-soft: rgba(21, 128, 61, 0.10);
+    --s-p50: #8a8f98;
+    --s-p95: #c2410c;
+    --s-p99: #e6a07a;
+    --s-pool: #6d28d9;
+    --s-err: #b91c1c;
+    --grid: rgba(27, 29, 33, 0.08);
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111316;
+      --surface: #181b20;
+      --surface-2: #1f232a;
+      --ink: #eceef1;
+      --ink-2: #c0c5cc;
+      --muted: #8f96a0;
+      --line: #2c3139;
+      --accent: #fb923c;
+      --accent-soft: rgba(251, 146, 60, 0.13);
+      --bad: #f87171;
+      --bad-soft: rgba(248, 113, 113, 0.12);
+      --warn: #facc15;
+      --warn-soft: rgba(250, 204, 21, 0.11);
+      --good: #4ade80;
+      --good-soft: rgba(74, 222, 128, 0.10);
+      --s-p50: #8f96a0;
+      --s-p95: #fb923c;
+      --s-p99: #fdc9a3;
+      --s-pool: #a78bfa;
+      --s-err: #f87171;
+      --grid: rgba(236, 238, 241, 0.09);
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 var(--sans);
+    overflow-wrap: break-word;
+  }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  code, pre, .mono { font-family: var(--mono); font-size: 0.9em; }
+  code { background: var(--surface-2); padding: 0.1em 0.35em; border-radius: 4px; }
+  pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  header.top { padding-top: 40px; padding-bottom: 8px; }
+  .kicker {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    font: 600 12px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor;
+    font: 700 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .badge.sample { color: var(--warn); background: var(--warn-soft); }
+  .badge.resolved { color: var(--good); background: var(--good-soft); }
+  h1 { font-size: clamp(1.7rem, 1.1rem + 2.6vw, 2.6rem); line-height: 1.15; letter-spacing: -0.02em; margin: 14px 0 12px; max-width: 22ch; }
+  h2 { font-size: 1.35rem; letter-spacing: -0.01em; margin: 0 0 6px; }
+  h3 { font-size: 1.02rem; margin: 0 0 6px; }
+  .lead { font-size: 1.12rem; color: var(--ink-2); max-width: 68ch; margin: 0 0 8px; }
+  .sample-note {
+    margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid var(--warn); background: var(--warn-soft);
+    border-radius: 0 var(--radius) var(--radius) 0; font-size: 0.92rem; color: var(--ink-2); max-width: 75ch;
+  }
+
+  nav.toc { margin: 22px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  nav.toc a {
+    font-size: 0.85rem; text-decoration: none; color: var(--ink-2); padding: 4px 10px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+  }
+  nav.toc a:hover { border-color: var(--accent); color: var(--accent); }
+
+  section { padding: 36px 0 4px; }
+  .section-sub { color: var(--muted); margin: 0 0 18px; max-width: 70ch; }
+
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 26px 0 0; }
+  .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .kpi .label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  .kpi .value { font-size: 1.55rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi .value .from { color: var(--muted); font-weight: 500; }
+  .kpi .value .arrow { color: var(--muted); font-weight: 400; margin: 0 2px; }
+  .kpi .value .to { color: var(--bad); }
+  .kpi .value .ok { color: var(--good); }
+  .kpi .foot { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .summary-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
+  .summary-grid p { margin: 0 0 10px; }
+  .summary-grid p:last-child { margin-bottom: 0; }
+  .summary-grid ul { margin: 0; padding-left: 18px; }
+  .summary-grid li { margin: 0 0 6px; }
+
+  /* Timeline */
+  ol.timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+  ol.timeline::before { content: ""; position: absolute; left: 66px; top: 6px; bottom: 6px; width: 2px; background: var(--line); }
+  ol.timeline li { display: grid; grid-template-columns: 56px 1fr; gap: 0 22px; padding: 0 0 16px; position: relative; }
+  ol.timeline li::before {
+    content: ""; position: absolute; left: 61px; top: 7px; width: 12px; height: 12px; border-radius: 50%;
+    background: var(--surface); border: 2px solid var(--muted);
+  }
+  ol.timeline li.bad::before { border-color: var(--bad); background: var(--bad); }
+  ol.timeline li.warn::before { border-color: var(--warn); background: var(--warn); }
+  ol.timeline li.good::before { border-color: var(--good); background: var(--good); }
+  ol.timeline time { font: 600 0.9rem/1.6 var(--mono); color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+  ol.timeline .what { font-weight: 600; }
+  ol.timeline .detail { color: var(--muted); font-size: 0.92rem; }
+  .tag { font: 600 10.5px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; padding: 3px 6px; border-radius: 4px; margin-left: 6px; vertical-align: 2px; white-space: nowrap; }
+  .tag.action { color: var(--accent); background: var(--accent-soft); }
+  .tag.signal { color: var(--muted); background: var(--surface-2); }
+
+  /* Charts */
+  .chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .seg button {
+    font: 500 0.85rem var(--sans); color: var(--ink-2); background: transparent; border: 0; padding: 7px 12px; cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .data-status { font-size: 0.82rem; color: var(--muted); }
+  .data-status a { white-space: nowrap; }
+  figure { margin: 0 0 14px; break-inside: avoid; page-break-inside: avoid; }
+  figure.card { padding: 16px 16px 12px; }
+  .canvas-box { position: relative; height: 320px; }
+  figcaption { font-size: 0.9rem; color: var(--ink-2); margin-top: 10px; }
+  figcaption strong { color: var(--ink); }
+  .legend-bands { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8rem; color: var(--muted); margin: 0 0 8px; }
+  .legend-bands span::before { content: ""; display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .legend-bands .b-deg::before { background: var(--bad-soft); border: 1px solid var(--bad); }
+  .legend-bands .b-mit::before { background: var(--warn-soft); border: 1px solid var(--warn); }
+  .chart-error { display: none; padding: 30px 12px; text-align: center; color: var(--muted); font-size: 0.92rem; }
+  .no-charts .chart-error { display: block; }
+  .no-charts .canvas-box { display: none; }
+
+  /* Tables */
+  .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+  caption { caption-side: top; text-align: left; padding: 12px 14px 4px; font-weight: 600; color: var(--ink); }
+  caption small { display: block; font-weight: 400; color: var(--muted); }
+  th, td { padding: 9px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  thead th { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; background: var(--surface-2); white-space: nowrap; }
+  tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.row-bad td, tr.row-bad th { background: var(--bad-soft); }
+  .cell-bad { color: var(--bad); font-weight: 600; }
+  .cell-good { color: var(--good); font-weight: 600; }
+  .status { font: 600 0.75rem var(--mono); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+  .status.done { color: var(--good); }
+  .status.open { color: var(--warn); }
+
+  pre.code {
+    margin: 0; padding: 14px 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
+    overflow-x: auto; line-height: 1.5; font-size: 0.84rem; color: var(--ink);
+  }
+  .code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  .code-grid h3 { font-size: 0.9rem; color: var(--ink-2); }
+  .code-grid > *, .flow-grid > *, .summary-grid > *, .fix-grid > * { min-width: 0; }
+  :not(pre) > code { overflow-wrap: anywhere; }
+
+  /* Diagrams */
+  .flow-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .flow { padding: 16px; }
+  .flow h3 { display: flex; align-items: center; gap: 8px; }
+  .flow h3 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .flow.deg h3 .dot { background: var(--bad); }
+  .flow.fix h3 .dot { background: var(--good); }
+  pre.mermaid { margin: 8px 0 0; background: transparent; text-align: center; font-size: 0.8rem; white-space: pre-wrap; color: var(--muted); }
+  pre.mermaid[data-processed="true"] { color: inherit; white-space: normal; }
+  pre.mermaid svg { max-width: 100%; height: auto; }
+
+  .fix-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  .prompt { white-space: pre-wrap; font: 0.86rem/1.6 var(--mono); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin: 0; color: var(--ink-2); }
+
+  footer { padding: 32px 0 48px; color: var(--muted); font-size: 0.85rem; }
+
+  @media (max-width: 760px) {
+    header.top { padding-top: 24px; }
+    .summary-grid, .code-grid, .flow-grid { grid-template-columns: 1fr; }
+    .canvas-box { height: 260px; }
+    .kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .kpi { padding: 12px; }
+    .kpi .value { font-size: 1.2rem; }
+    ol.timeline::before { left: 56px; }
+    ol.timeline li { grid-template-columns: 46px 1fr; gap: 0 22px; }
+    ol.timeline li::before { left: 51px; }
+    ol.timeline time { font-size: 0.82rem; }
+    th, td { padding: 8px 10px; }
+  }
+  @media (max-width: 380px) {
+    .kpis { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+  @media print {
+    :root {
+      --bg: #fff; --surface: #fff; --surface-2: #f3f3f3; --ink: #000; --ink-2: #222; --muted: #555; --line: #ccc;
+      --accent: #9a3412; --bad: #991b1b; --warn: #854d0e; --good: #166534;
+      --s-p50: #777; --s-p95: #c2410c; --s-p99: #e6a07a; --s-pool: #6d28d9; --s-err: #b91c1c; --grid: rgba(0,0,0,.1);
+    }
+    body { font-size: 11pt; }
+    nav.toc, .seg, .no-print { display: none !important; }
+    section { padding-top: 18px; }
+    .card, .kpi, .table-scroll { box-shadow: none; }
+    .table-scroll { overflow: visible; }
+    h2, h3 { break-after: avoid; }
+    figure, .flow, tr, .kpi, ol.timeline li { break-inside: avoid; }
+    .summary-grid, .code-grid, .flow-grid { grid-template-columns: 1fr 1fr; }
+    pre.mermaid svg { max-height: 560px; width: auto; }
+    pre.code { white-space: pre-wrap; overflow: visible; }
+    a { color: inherit; }
+    a[href^="assets/"]::after { content: " (" attr(href) ")"; font-size: 0.85em; color: var(--muted); }
+  }
+</style>
+</head>
+<body>
+<header class="top wrap">
+  <div class="kicker">
+    <span>Incident report</span><span aria-hidden="true">·</span><span>INC-4182</span><span aria-hidden="true">·</span><span>Kestrel Basket</span>
+    <span class="badge sample">Sample data</span>
+    <span class="badge resolved">Resolved</span>
+  </div>
+  <h1>checkout-api v2.18.4 doubled checkout latency for 37 minutes</h1>
+  <p class="lead">A new synchronous promo-eligibility query ran a <code>LEFT JOIN</code> against the 4.2M-row <code>coupon_redemptions</code> table with no composite index. Every checkout triggered a sequential scan, held a PostgreSQL connection far longer than usual, and starved the pool. Turning off <code>promo_sync_eval</code> at 14:52 UTC stopped the damage; hotfix <code>v2.18.5</code> added the index and restored baseline at 15:02 UTC.</p>
+  <p class="sample-note"><strong>Sample data.</strong> Kestrel Basket, INC-4182 and every figure on this page are fictional demo data. The charts and phase averages come from the minute-level dataset <a href="assets/incident-latency.csv" download>incident-latency.csv</a> (181 rows, 13:30–16:30 UTC, 14 Oct 2026). Query-plan figures are illustrative.</p>
+
+  <div class="kpis" role="list">
+    <div class="kpi" role="listitem">
+      <div class="label">p95 checkout latency</div>
+      <div class="value"><span class="from">148</span><span class="arrow">→</span><span class="to">310 ms</span></div>
+      <div class="foot">Peak 348.2 ms at 14:38 · 2.1× baseline</div>
+    </div>
+    <div class="kpi" role="listitem">
+      <div class="label">Error rate</div>
+      <div class="value"><span class="from">0.06</span><span class="arrow">→</span><span class="to">2.03%</span></div>
+      <div class="foot">Peak 2.66% at 14:35</div>
+    </div>
+    <div class="kpi" role="listitem">
+      <div class="label">DB pool wait (avg)</div>
+      <div class="value"><span class="from">3.0</span><span class="arrow">→</span><span class="to">88.8 ms</span></div>
+      <div class="foot">Peak 103.0 ms at 14:36 · ~30× baseline</div>
+    </div>
+    <div class="kpi" role="listitem">
+      <div class="label">Degraded window</div>
+      <div class="value"><span class="to">37 min</span></div>
+      <div class="foot">14:15–14:51 UTC, then 10 min on flag-off mitigation</div>
+    </div>
+    <div class="kpi" role="listitem">
+      <div class="label">Failed checkouts (est.)</div>
+      <div class="value"><span class="to">≈17,900</span></div>
+      <div class="foot">Of ≈884,000 requests in the degraded window</div>
+    </div>
+    <div class="kpi" role="listitem">
+      <div class="label">After v2.18.5</div>
+      <div class="value"><span class="ok">141 ms</span></div>
+      <div class="foot">p95 avg · errors 0.04% · pool wait 2.2 ms</div>
+    </div>
+  </div>
+
+  <nav class="toc" aria-label="Sections">
+    <a href="#summary">Summary</a>
+    <a href="#timeline">Timeline</a>
+    <a href="#metrics">Latency &amp; DB pool</a>
+    <a href="#query">Slow query</a>
+    <a href="#flow">Request flow</a>
+    <a href="#fix">Fix &amp; follow-ups</a>
+    <a href="#prompt">Prompt</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section id="summary" aria-labelledby="summary-h">
+    <h2 id="summary-h">Executive summary</h2>
+    <p class="section-sub">What happened, why, and what changed.</p>
+    <div class="summary-grid">
+      <div class="card">
+        <p><strong>Impact.</strong> From 14:15 to 14:51 UTC, checkout p95 latency averaged 310 ms against a 148 ms baseline, and p99 averaged 619 ms. About 2% of checkout requests failed, an estimated 17,900 failures out of about 884,000 requests. Throughput dipped from 431 to 398 requests per second as clients timed out.</p>
+        <p><strong>Cause.</strong> <code>v2.18.4</code> added a synchronous promo-eligibility check to every checkout. Its <code>LEFT JOIN</code> on <code>coupon_redemptions</code> filtered on <code>(customer_id, promo_id)</code>, but the table had no index on that pair. PostgreSQL fell back to a sequential scan of 4.2M rows per call. Each scan held a pooled connection, so other checkout queries queued: average pool wait rose from 3.0 ms to 88.8 ms.</p>
+        <p><strong>Resolution.</strong> Setting <code>promo_sync_eval=false</code> at 14:52 skipped the query and cut pool wait to 12.6 ms within the mitigation window. Hotfix <code>v2.18.5</code> shipped at 15:02 with a composite index, and every metric returned to or below baseline.</p>
+      </div>
+      <div class="card">
+        <h3>Phase averages from the dataset</h3>
+        <ul>
+          <li><strong>Baseline</strong> (v2.18.3, 45 min): p95 148.2 ms, errors 0.06%, pool wait 3.0 ms.</li>
+          <li><strong>Degraded</strong> (v2.18.4, 37 min): p95 310.4 ms, errors 2.03%, pool wait 88.8 ms.</li>
+          <li><strong>Mitigated</strong> (flag off, 10 min): p95 177.2 ms, errors 0.24%, pool wait 12.6 ms.</li>
+          <li><strong>Recovered</strong> (v2.18.5, 89 min): p95 141.1 ms, errors 0.04%, pool wait 2.2 ms.</li>
+        </ul>
+        <p style="margin-top:10px;color:var(--muted);font-size:.9rem">A canary gate on p95 above 1.3× baseline (192.7 ms) for 2 minutes would have halted the rollout at 14:17, two minutes after the deploy.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="timeline" aria-labelledby="timeline-h">
+    <h2 id="timeline-h">Timeline</h2>
+    <p class="section-sub">All times UTC on 14 Oct 2026. <span class="tag action">Action</span> marks a change someone made; <span class="tag signal">Signal</span> marks a point read from the metrics.</p>
+    <div class="card">
+      <ol class="timeline">
+        <li><time datetime="2026-10-14T13:30Z">13:30</time><div><div class="what">Baseline on v2.18.3 <span class="tag signal">Signal</span></div><div class="detail">p95 148 ms, errors 0.06%, pool wait 3.0 ms (45-minute averages).</div></div></li>
+        <li class="bad"><time datetime="2026-10-14T14:15Z">14:15</time><div><div class="what">checkout-api v2.18.4 deployed <span class="tag action">Action</span></div><div class="detail">Adds synchronous promo-eligibility evaluation behind <code>promo_sync_eval</code>. First minute: p95 175.2 ms, pool wait 17.0 ms.</div></div></li>
+        <li class="bad"><time datetime="2026-10-14T14:17Z">14:17</time><div><div class="what">Connection pool saturates <span class="tag signal">Signal</span></div><div class="detail">Pool wait jumps to 82.0 ms, p95 267.4 ms, errors 1.49%. Latency plateaus near 300 ms from 14:18.</div></div></li>
+        <li class="bad"><time datetime="2026-10-14T14:35Z">14:35</time><div><div class="what">Worst minutes <span class="tag signal">Signal</span></div><div class="detail">Errors peak at 2.66% (14:35), pool wait at 103.0 ms (14:36), p95 at 348.2 ms and p99 at 695.0 ms (14:38).</div></div></li>
+        <li class="warn"><time datetime="2026-10-14T14:52Z">14:52</time><div><div class="what">Mitigation: <code>promo_sync_eval=false</code> <span class="tag action">Action</span></div><div class="detail">Feature flag turned off; the promo query stops running. p95 falls to 253.1 ms in the first minute and 178.6 ms by 14:54.</div></div></li>
+        <li class="good"><time datetime="2026-10-14T15:02Z">15:02</time><div><div class="what">Hotfix v2.18.5 deployed <span class="tag action">Action</span></div><div class="detail">Composite index on <code>coupon_redemptions (customer_id, promo_id)</code>. Errors back to 0.06%, pool wait 4.2 ms.</div></div></li>
+        <li class="good"><time datetime="2026-10-14T15:04Z">15:04</time><div><div class="what">Full recovery <span class="tag signal">Signal</span></div><div class="detail">p95 143.0 ms, under the baseline average. Stable through 16:30 (p95 avg 141.1 ms).</div></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="metrics" aria-labelledby="metrics-h">
+    <h2 id="metrics-h">Latency &amp; DB pool</h2>
+    <div class="chart-head">
+      <p class="data-status" id="data-status" aria-live="polite">Loading <code>assets/incident-latency.csv</code>…</p>
+      <div class="seg" role="group" aria-label="Time range">
+        <button type="button" data-range="incident" aria-pressed="true">Incident 14:00–15:20</button>
+        <button type="button" data-range="full" aria-pressed="false">Full 13:30–16:30</button>
+      </div>
+    </div>
+
+    <div id="charts">
+      <figure class="card">
+        <div class="legend-bands" aria-hidden="true"><span class="b-deg">Degraded (v2.18.4)</span><span class="b-mit">Mitigated (flag off)</span></div>
+        <div class="canvas-box"><canvas id="latency-chart" role="img" aria-label="Line chart of p50, p95 and p99 checkout latency per minute. p95 rises from about 148 ms to about 310 ms after the 14:15 deploy, peaks at 348.2 ms at 14:38, and returns to baseline after 15:02."></canvas></div>
+        <div class="chart-error">Charts could not load. The phase table below has the same figures.</div>
+        <figcaption><strong>p95 latency doubled the minute v2.18.4 shipped and held near 310 ms until the flag was turned off.</strong> p99 more than doubled, from 255 ms to 619 ms on average. Click a legend item to hide a series.</figcaption>
+      </figure>
+
+      <figure class="card">
+        <div class="legend-bands" aria-hidden="true"><span class="b-deg">Degraded (v2.18.4)</span><span class="b-mit">Mitigated (flag off)</span></div>
+        <div class="canvas-box"><canvas id="pool-chart" role="img" aria-label="Line chart of database pool wait in milliseconds and error rate in percent per minute. Pool wait rises from about 3 ms to about 89 ms, peaking at 103.0 ms at 14:36; error rate rises from 0.06% to about 2%, peaking at 2.66%."></canvas></div>
+        <div class="chart-error">Charts could not load. The phase table below has the same figures.</div>
+        <figcaption><strong>Pool wait and errors moved together:</strong> once requests waited about 85 ms for a connection, around 2% of them timed out. Both fell as soon as the query stopped running.</figcaption>
+      </figure>
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <caption>Averages by deploy phase<small>Computed from all 181 rows of <a href="assets/incident-latency.csv" download>incident-latency.csv</a>. Red marks the degraded phase.</small></caption>
+        <thead>
+          <tr><th scope="col">Phase</th><th scope="col">Window (UTC)</th><th scope="col" class="n">p50 ms</th><th scope="col" class="n">p95 ms</th><th scope="col" class="n">p99 ms</th><th scope="col" class="n">Errors %</th><th scope="col" class="n">Pool wait ms</th><th scope="col" class="n">RPS</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Baseline · v2.18.3</th><td class="num">13:30–14:14</td><td class="n">42.4</td><td class="n">148.2</td><td class="n">254.7</td><td class="n">0.06</td><td class="n">3.0</td><td class="n">431.3</td></tr>
+          <tr class="row-bad"><th scope="row">Degraded · v2.18.4</th><td class="num">14:15–14:51</td><td class="n cell-bad">108.6</td><td class="n cell-bad">310.4</td><td class="n cell-bad">619.5</td><td class="n cell-bad">2.03</td><td class="n cell-bad">88.8</td><td class="n">398.3</td></tr>
+          <tr><th scope="row">Mitigated · flag off</th><td class="num">14:52–15:01</td><td class="n">55.8</td><td class="n">177.2</td><td class="n">319.0</td><td class="n">0.24</td><td class="n">12.6</td><td class="n">428.0</td></tr>
+          <tr><th scope="row">Recovered · v2.18.5</th><td class="num">15:02–16:30</td><td class="n cell-good">40.1</td><td class="n cell-good">141.1</td><td class="n cell-good">241.9</td><td class="n cell-good">0.04</td><td class="n cell-good">2.2</td><td class="n">432.0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="data-status" style="margin-top:10px"><a href="assets/incident-latency.csv" download>Download the raw CSV</a> · columns: <code>timestamp_utc, p50_ms, p95_ms, p99_ms, rps, error_rate_pct, db_pool_wait_ms, deploy_phase</code></p>
+  </section>
+
+  <section id="query" aria-labelledby="query-h">
+    <h2 id="query-h">Slow query: before and after the index</h2>
+    <p class="section-sub">The promo-eligibility anti-join, as captured from <code>EXPLAIN (ANALYZE, BUFFERS)</code> and <code>pg_stat_statements</code>. Illustrative sample figures.</p>
+    <div class="table-scroll">
+      <table>
+        <caption>Promo-eligibility query, per call</caption>
+        <thead><tr><th scope="col">Measure</th><th scope="col">v2.18.4 · no index</th><th scope="col">v2.18.5 · composite index</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Plan on <code>coupon_redemptions</code></th><td class="cell-bad">Parallel Seq Scan</td><td class="cell-good">Index Only Scan on <code>idx_coupon_redemptions_customer_promo</code></td></tr>
+          <tr><th scope="row">Rows examined</th><td class="num cell-bad">≈4,200,000</td><td class="num cell-good">≤ 3</td></tr>
+          <tr><th scope="row">Shared buffers read</th><td class="num">31,840</td><td class="num">4</td></tr>
+          <tr><th scope="row">Mean execution time</th><td class="num cell-bad">61.4 ms</td><td class="num cell-good">0.21 ms</td></tr>
+          <tr><th scope="row">p95 execution time</th><td class="num cell-bad">138 ms</td><td class="num cell-good">0.6 ms</td></tr>
+          <tr><th scope="row">Share of total DB time</th><td class="num cell-bad">71%</td><td class="num cell-good">0.4%</td></tr>
+          <tr><th scope="row">Runs on</th><td>Every checkout, synchronously</td><td>Every checkout, synchronously</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="code-grid">
+      <div>
+        <h3>The query added in v2.18.4</h3>
+<pre class="code"><code>SELECT p.id, p.code, p.discount_pct
+FROM promotions p
+LEFT JOIN coupon_redemptions cr
+       ON cr.promo_id    = p.id
+      AND cr.customer_id = $1
+WHERE p.active
+  AND p.code = ANY($2)
+  AND cr.id IS NULL;   -- not yet redeemed</code></pre>
+      </div>
+      <div>
+        <h3>The index shipped in v2.18.5</h3>
+<pre class="code"><code>CREATE INDEX CONCURRENTLY
+  idx_coupon_redemptions_customer_promo
+  ON coupon_redemptions (customer_id, promo_id)
+  INCLUDE (id);
+
+-- bound the damage if a plan regresses again
+ALTER ROLE checkout_api
+  SET statement_timeout = '250ms';</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="flow" aria-labelledby="flow-h">
+    <h2 id="flow-h">Request flow: degraded vs fixed</h2>
+    <p class="section-sub">Same request, same query. The only difference is whether PostgreSQL can find the redemption rows by index.</p>
+    <div class="flow-grid">
+      <div class="card flow deg">
+        <h3><span class="dot" aria-hidden="true"></span>Degraded · v2.18.4</h3>
+<pre class="mermaid" data-variant="deg" aria-label="Degraded request flow diagram">flowchart TB
+  C["POST /checkout"] --> A["checkout-api v2.18.4"]
+  A --> W{"Free pool connection?"}
+  W -- "no: wait avg 88.8 ms" --> Q["Queue for connection"]
+  Q --> W
+  W -- yes --> P["Sync promo eligibility&lt;br/&gt;LEFT JOIN coupon_redemptions"]
+  P --> S["Parallel Seq Scan&lt;br/&gt;4.2M rows, ~61 ms"]
+  S --> H["Connection held&lt;br/&gt;pool starves"]
+  H --> R["p95 310 ms&lt;br/&gt;errors 2.03%"]</pre>
+      </div>
+      <div class="card flow fix">
+        <h3><span class="dot" aria-hidden="true"></span>Fixed · v2.18.5</h3>
+<pre class="mermaid" data-variant="fix" aria-label="Fixed request flow diagram">flowchart TB
+  C["POST /checkout"] --> A["checkout-api v2.18.5"]
+  A --> W{"Free pool connection?"}
+  W -- "yes: wait avg 2.2 ms" --> P["Sync promo eligibility&lt;br/&gt;LEFT JOIN coupon_redemptions"]
+  P --> S["Index Only Scan&lt;br/&gt;(customer_id, promo_id), ~0.2 ms"]
+  S --> H["Connection released&lt;br/&gt;pool healthy"]
+  H --> R["p95 141 ms&lt;br/&gt;errors 0.04%"]</pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="fix" aria-labelledby="fix-h">
+    <h2 id="fix-h">Permanent fix and follow-ups</h2>
+    <p class="section-sub">The index fixes this query. The follow-ups make the next unindexed join fail in CI or canary instead of in production.</p>
+    <div class="fix-grid">
+      <div class="card">
+        <h3>Permanent fix (shipped in v2.18.5)</h3>
+        <p style="margin:0">Composite index <code>idx_coupon_redemptions_customer_promo</code> on <code>(customer_id, promo_id)</code>, built with <code>CREATE INDEX CONCURRENTLY</code> so the table stayed writable. The eligibility lookup now reads at most a few index entries instead of 4.2M rows. A 250 ms <code>statement_timeout</code> on the service role caps how long any single query can hold a pooled connection.</p>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <caption>Follow-up actions<small>Owners are teams, not people. Thresholds come from the baseline in the dataset.</small></caption>
+          <thead><tr><th scope="col">#</th><th scope="col">Action</th><th scope="col">Why</th><th scope="col">Owner</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+            <tr><td class="num">1</td><td>Composite index plus <code>statement_timeout</code></td><td>Removes the sequential scan; bounds connection hold time.</td><td>Checkout</td><td><span class="status done">Done · v2.18.5</span></td></tr>
+            <tr><td class="num">2</td><td>Migration lint: fail when a new join or filter column on a table over 1M rows has no covering index</td><td>The missing index was visible in the diff.</td><td>Platform DB</td><td><span class="status open">Open</span></td></tr>
+            <tr><td class="num">3</td><td>CI <code>EXPLAIN</code> check against a production-sized fixture; fail on Seq Scan over 100k rows</td><td>Staging had a small <code>coupon_redemptions</code> table, so the plan looked fine.</td><td>Checkout</td><td><span class="status open">Open</span></td></tr>
+            <tr><td class="num">4</td><td>Canary gate: halt rollout when p95 exceeds 1.3× baseline for 2 consecutive minutes</td><td>Would have stopped v2.18.4 at 14:17 (p95 225.8 and 267.4 ms vs a 192.7 ms limit).</td><td>SRE</td><td><span class="status open">Open</span></td></tr>
+            <tr><td class="num">5</td><td>Alert on <code>db_pool_wait_ms</code> above 20 ms for 2 minutes</td><td>Baseline never exceeded 4.0 ms; the incident hit 82.0 ms by 14:17.</td><td>SRE</td><td><span class="status open">Open</span></td></tr>
+            <tr><td class="num">6</td><td>Move promo eligibility off the synchronous checkout path (evaluate on cart update, cache per session)</td><td>A promo lookup should not be able to slow every checkout.</td><td>Checkout</td><td><span class="status open">Open</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="prompt" aria-labelledby="prompt-h">
+    <h2 id="prompt-h">Prompt used to create this page</h2>
+    <p class="section-sub">Reproduced verbatim.</p>
+<pre class="prompt">Write a Waymark incident investigation report for **Kestrel Basket** (`INC-4182`): following the `v2.18.4` deploy of `checkout-api` at 14:15 UTC on 2026-10-14, p95 checkout latency doubled from ~148 ms to ~310 ms (peaking at 348.2 ms) and error rate rose from 0.06% to 2.03% for 37 minutes before mitigation via feature flag `promo_sync_eval=false` at 14:52 UTC and full recovery with hotfix `v2.18.5` at 15:02 UTC. Root cause: a synchronous promo-eligibility `LEFT JOIN` against `coupon_redemptions` (4.2M rows) lacked a composite index, causing sequential scans and PostgreSQL connection-pool starvation (`db_pool_wait_ms` jumped from 3.0 ms to 88.8 ms avg, peaking at 103.0 ms). Include: answer-first executive summary with key metrics, an incident timeline, interactive latency &amp; DB-pool charts loaded from `assets/incident-latency.csv` (with a download link to the raw CSV), a slow-query comparison table, a Mermaid request-flow diagram contrasting the degraded vs fixed path, and the permanent fix + follow-up actions. Label it clearly as "Sample data" near the top, and include this prompt verbatim at the end.</pre>
+  </section>
+</main>
+
+<footer class="wrap">
+  INC-4182 · Kestrel Basket · Sample data for demonstration. All times UTC.
+</footer>
+
+<script type="text/csv" id="csv-fallback">timestamp_utc,p50_ms,p95_ms,p99_ms,rps,error_rate_pct,db_pool_wait_ms,deploy_phase
+2026-10-14T13:30:00Z,41.3,151.2,255.5,439.8,0.05,2.3,baseline_v2.18.3
+2026-10-14T13:31:00Z,44.8,155.0,273.7,431.8,0.07,3.3,baseline_v2.18.3
+2026-10-14T13:32:00Z,43.5,155.9,261.9,442.6,0.07,2.2,baseline_v2.18.3
+2026-10-14T13:33:00Z,46.2,153.0,253.9,432.0,0.07,3.3,baseline_v2.18.3
+2026-10-14T13:34:00Z,43.8,161.8,274.0,436.9,0.08,2.9,baseline_v2.18.3
+2026-10-14T13:35:00Z,43.6,152.5,272.2,433.0,0.06,3.2,baseline_v2.18.3
+2026-10-14T13:36:00Z,45.4,154.5,250.0,437.4,0.07,3.7,baseline_v2.18.3
+2026-10-14T13:37:00Z,42.6,148.7,251.4,439.2,0.06,3.9,baseline_v2.18.3
+2026-10-14T13:38:00Z,43.9,148.6,271.4,438.3,0.07,3.4,baseline_v2.18.3
+2026-10-14T13:39:00Z,43.2,154.4,264.8,445.0,0.08,3.5,baseline_v2.18.3
+2026-10-14T13:40:00Z,43.1,151.1,271.0,440.0,0.08,3.0,baseline_v2.18.3
+2026-10-14T13:41:00Z,44.9,149.1,238.7,441.0,0.06,3.0,baseline_v2.18.3
+2026-10-14T13:42:00Z,44.8,150.8,264.1,424.9,0.07,3.0,baseline_v2.18.3
+2026-10-14T13:43:00Z,43.4,147.9,262.5,439.2,0.08,2.7,baseline_v2.18.3
+2026-10-14T13:44:00Z,40.8,159.3,265.9,431.9,0.05,3.1,baseline_v2.18.3
+2026-10-14T13:45:00Z,44.3,143.9,267.1,439.2,0.07,3.1,baseline_v2.18.3
+2026-10-14T13:46:00Z,41.7,145.4,266.7,440.8,0.05,2.9,baseline_v2.18.3
+2026-10-14T13:47:00Z,42.4,151.7,251.7,436.7,0.04,3.4,baseline_v2.18.3
+2026-10-14T13:48:00Z,43.4,147.3,255.5,436.3,0.04,2.2,baseline_v2.18.3
+2026-10-14T13:49:00Z,40.7,153.2,256.3,438.5,0.04,3.0,baseline_v2.18.3
+2026-10-14T13:50:00Z,43.7,144.2,249.5,440.1,0.05,2.3,baseline_v2.18.3
+2026-10-14T13:51:00Z,44.0,145.3,248.5,442.7,0.06,2.4,baseline_v2.18.3
+2026-10-14T13:52:00Z,40.8,141.8,250.9,433.6,0.05,2.1,baseline_v2.18.3
+2026-10-14T13:53:00Z,41.4,148.2,240.9,440.8,0.06,2.0,baseline_v2.18.3
+2026-10-14T13:54:00Z,40.2,151.0,243.9,440.0,0.08,3.1,baseline_v2.18.3
+2026-10-14T13:55:00Z,41.8,142.3,240.0,434.3,0.06,2.6,baseline_v2.18.3
+2026-10-14T13:56:00Z,42.6,142.4,261.2,427.3,0.07,2.6,baseline_v2.18.3
+2026-10-14T13:57:00Z,41.8,141.2,244.9,427.8,0.07,2.7,baseline_v2.18.3
+2026-10-14T13:58:00Z,41.8,150.3,242.2,422.3,0.07,2.5,baseline_v2.18.3
+2026-10-14T13:59:00Z,40.8,142.7,259.3,432.7,0.06,2.5,baseline_v2.18.3
+2026-10-14T14:00:00Z,39.3,140.0,235.4,425.2,0.08,2.0,baseline_v2.18.3
+2026-10-14T14:01:00Z,41.8,142.1,249.7,419.0,0.07,3.3,baseline_v2.18.3
+2026-10-14T14:02:00Z,41.9,137.8,232.9,423.9,0.06,2.8,baseline_v2.18.3
+2026-10-14T14:03:00Z,39.9,149.2,253.2,426.8,0.08,2.8,baseline_v2.18.3
+2026-10-14T14:04:00Z,41.6,151.1,249.9,427.3,0.07,3.4,baseline_v2.18.3
+2026-10-14T14:05:00Z,42.0,146.3,254.2,422.0,0.08,3.4,baseline_v2.18.3
+2026-10-14T14:06:00Z,41.9,141.7,254.3,427.2,0.08,3.8,baseline_v2.18.3
+2026-10-14T14:07:00Z,40.4,146.9,252.3,419.8,0.07,3.5,baseline_v2.18.3
+2026-10-14T14:08:00Z,40.9,146.2,255.0,415.3,0.05,3.4,baseline_v2.18.3
+2026-10-14T14:09:00Z,38.6,147.5,255.6,412.5,0.05,4.0,baseline_v2.18.3
+2026-10-14T14:10:00Z,40.1,145.5,254.1,421.3,0.06,3.7,baseline_v2.18.3
+2026-10-14T14:11:00Z,45.0,149.7,260.0,424.5,0.05,3.0,baseline_v2.18.3
+2026-10-14T14:12:00Z,41.6,147.1,243.1,416.8,0.04,3.2,baseline_v2.18.3
+2026-10-14T14:13:00Z,42.9,145.2,252.1,419.6,0.06,3.1,baseline_v2.18.3
+2026-10-14T14:14:00Z,43.8,149.5,251.4,422.9,0.04,3.4,baseline_v2.18.3
+2026-10-14T14:15:00Z,53.2,175.2,311.4,422.4,0.18,17.0,degraded_v2.18.4
+2026-10-14T14:16:00Z,76.4,225.8,442.9,412.5,0.96,38.5,degraded_v2.18.4
+2026-10-14T14:17:00Z,91.2,267.4,552.5,401.9,1.49,82.0,degraded_v2.18.4
+2026-10-14T14:18:00Z,108.8,299.8,604.4,402.3,1.68,84.7,degraded_v2.18.4
+2026-10-14T14:19:00Z,110.0,305.0,615.8,405.2,1.86,83.2,degraded_v2.18.4
+2026-10-14T14:20:00Z,105.4,301.4,602.3,401.1,1.8,86.6,degraded_v2.18.4
+2026-10-14T14:21:00Z,108.9,309.8,596.8,400.7,1.79,86.2,degraded_v2.18.4
+2026-10-14T14:22:00Z,107.7,302.8,599.8,406.6,2.03,86.0,degraded_v2.18.4
+2026-10-14T14:23:00Z,108.6,305.9,607.0,393.4,1.87,83.1,degraded_v2.18.4
+2026-10-14T14:24:00Z,109.7,301.5,604.0,397.9,1.91,88.8,degraded_v2.18.4
+2026-10-14T14:25:00Z,109.2,307.9,621.4,400.0,2.0,86.5,degraded_v2.18.4
+2026-10-14T14:26:00Z,106.1,307.5,616.3,394.8,1.91,85.5,degraded_v2.18.4
+2026-10-14T14:27:00Z,106.8,303.7,619.6,405.2,1.97,88.8,degraded_v2.18.4
+2026-10-14T14:28:00Z,109.8,311.8,615.8,394.0,2.0,92.0,degraded_v2.18.4
+2026-10-14T14:29:00Z,110.0,316.5,623.4,389.2,2.02,90.0,degraded_v2.18.4
+2026-10-14T14:30:00Z,112.4,319.9,628.5,402.6,2.11,91.9,degraded_v2.18.4
+2026-10-14T14:31:00Z,111.4,321.2,646.2,393.6,2.25,95.8,degraded_v2.18.4
+2026-10-14T14:32:00Z,112.4,330.4,651.7,398.5,2.35,97.8,degraded_v2.18.4
+2026-10-14T14:33:00Z,115.9,324.1,643.7,386.0,2.42,93.9,degraded_v2.18.4
+2026-10-14T14:34:00Z,114.8,326.2,671.3,388.1,2.46,95.6,degraded_v2.18.4
+2026-10-14T14:35:00Z,120.0,337.7,676.9,391.0,2.66,101.9,degraded_v2.18.4
+2026-10-14T14:36:00Z,119.1,334.7,685.4,387.9,2.3,103.0,degraded_v2.18.4
+2026-10-14T14:37:00Z,115.7,340.9,677.7,400.1,2.51,101.2,degraded_v2.18.4
+2026-10-14T14:38:00Z,119.4,348.2,695.0,390.2,2.53,102.4,degraded_v2.18.4
+2026-10-14T14:39:00Z,118.1,344.5,670.9,396.4,2.47,101.9,degraded_v2.18.4
+2026-10-14T14:40:00Z,115.1,334.2,680.1,394.7,2.31,102.3,degraded_v2.18.4
+2026-10-14T14:41:00Z,114.8,327.0,655.6,396.4,2.41,101.6,degraded_v2.18.4
+2026-10-14T14:42:00Z,113.4,331.5,662.2,391.3,2.52,98.3,degraded_v2.18.4
+2026-10-14T14:43:00Z,110.6,323.7,648.4,397.9,2.58,95.0,degraded_v2.18.4
+2026-10-14T14:44:00Z,113.6,317.6,639.4,399.0,2.19,95.7,degraded_v2.18.4
+2026-10-14T14:45:00Z,115.5,315.4,643.1,404.2,2.1,94.9,degraded_v2.18.4
+2026-10-14T14:46:00Z,108.9,317.9,626.4,396.2,2.11,88.4,degraded_v2.18.4
+2026-10-14T14:47:00Z,108.1,301.3,633.6,410.0,2.04,93.1,degraded_v2.18.4
+2026-10-14T14:48:00Z,108.6,312.4,612.0,395.8,1.86,85.2,degraded_v2.18.4
+2026-10-14T14:49:00Z,107.7,311.3,616.2,398.3,1.78,89.3,degraded_v2.18.4
+2026-10-14T14:50:00Z,108.5,312.1,626.9,396.0,1.98,87.1,degraded_v2.18.4
+2026-10-14T14:51:00Z,110.4,308.8,596.0,395.8,1.76,90.0,degraded_v2.18.4
+2026-10-14T14:52:00Z,90.4,253.1,468.5,416.3,0.84,40.9,mitigated_flag_off
+2026-10-14T14:53:00Z,67.5,195.6,381.5,420.6,0.42,22.5,mitigated_flag_off
+2026-10-14T14:54:00Z,55.1,178.6,309.4,431.2,0.27,13.0,mitigated_flag_off
+2026-10-14T14:55:00Z,54.4,174.2,302.1,431.4,0.15,10.7,mitigated_flag_off
+2026-10-14T14:56:00Z,48.4,162.4,294.6,420.7,0.16,6.4,mitigated_flag_off
+2026-10-14T14:57:00Z,47.9,160.7,288.0,429.7,0.13,5.4,mitigated_flag_off
+2026-10-14T14:58:00Z,47.1,160.8,290.3,428.0,0.12,7.0,mitigated_flag_off
+2026-10-14T14:59:00Z,50.1,162.1,288.2,434.9,0.12,6.9,mitigated_flag_off
+2026-10-14T15:00:00Z,47.4,158.5,285.4,432.3,0.1,7.2,mitigated_flag_off
+2026-10-14T15:01:00Z,49.5,166.3,281.9,435.3,0.11,6.3,mitigated_flag_off
+2026-10-14T15:02:00Z,42.7,158.1,260.3,442.3,0.06,4.2,recovered_v2.18.5
+2026-10-14T15:03:00Z,41.7,150.0,255.8,440.0,0.05,3.0,recovered_v2.18.5
+2026-10-14T15:04:00Z,41.1,143.0,259.3,443.6,0.05,2.8,recovered_v2.18.5
+2026-10-14T15:05:00Z,39.9,147.6,248.3,434.5,0.04,2.6,recovered_v2.18.5
+2026-10-14T15:06:00Z,40.0,136.9,253.2,434.9,0.05,1.8,recovered_v2.18.5
+2026-10-14T15:07:00Z,39.6,141.7,241.3,432.1,0.03,2.0,recovered_v2.18.5
+2026-10-14T15:08:00Z,39.3,139.9,237.6,439.4,0.05,2.6,recovered_v2.18.5
+2026-10-14T15:09:00Z,40.1,137.4,242.1,437.7,0.03,2.2,recovered_v2.18.5
+2026-10-14T15:10:00Z,39.6,141.1,234.6,438.1,0.04,2.6,recovered_v2.18.5
+2026-10-14T15:11:00Z,40.5,141.0,233.9,429.3,0.04,1.7,recovered_v2.18.5
+2026-10-14T15:12:00Z,39.3,139.8,252.6,429.5,0.05,2.5,recovered_v2.18.5
+2026-10-14T15:13:00Z,40.7,144.2,241.6,430.8,0.04,1.8,recovered_v2.18.5
+2026-10-14T15:14:00Z,41.0,140.3,234.0,432.4,0.05,2.1,recovered_v2.18.5
+2026-10-14T15:15:00Z,39.8,138.6,249.7,428.8,0.05,2.0,recovered_v2.18.5
+2026-10-14T15:16:00Z,41.0,144.5,240.6,429.4,0.03,2.0,recovered_v2.18.5
+2026-10-14T15:17:00Z,42.3,138.1,252.5,430.7,0.03,2.1,recovered_v2.18.5
+2026-10-14T15:18:00Z,41.1,142.6,240.6,424.5,0.03,2.1,recovered_v2.18.5
+2026-10-14T15:19:00Z,39.4,145.2,239.8,429.4,0.04,2.4,recovered_v2.18.5
+2026-10-14T15:20:00Z,41.5,147.1,239.5,426.6,0.04,2.0,recovered_v2.18.5
+2026-10-14T15:21:00Z,41.3,140.8,237.9,424.8,0.04,2.3,recovered_v2.18.5
+2026-10-14T15:22:00Z,38.7,143.1,252.4,421.2,0.04,1.6,recovered_v2.18.5
+2026-10-14T15:23:00Z,40.6,144.0,243.6,421.7,0.05,2.6,recovered_v2.18.5
+2026-10-14T15:24:00Z,41.6,139.7,252.1,427.6,0.03,2.3,recovered_v2.18.5
+2026-10-14T15:25:00Z,40.8,146.3,248.4,421.6,0.04,2.2,recovered_v2.18.5
+2026-10-14T15:26:00Z,41.0,140.3,250.1,425.1,0.04,1.9,recovered_v2.18.5
+2026-10-14T15:27:00Z,41.6,144.5,247.1,414.8,0.04,1.7,recovered_v2.18.5
+2026-10-14T15:28:00Z,41.7,139.2,237.8,430.5,0.05,1.9,recovered_v2.18.5
+2026-10-14T15:29:00Z,40.6,141.5,237.4,416.1,0.05,2.3,recovered_v2.18.5
+2026-10-14T15:30:00Z,39.6,139.6,236.5,413.9,0.03,2.0,recovered_v2.18.5
+2026-10-14T15:31:00Z,39.4,136.9,242.4,421.7,0.04,2.1,recovered_v2.18.5
+2026-10-14T15:32:00Z,40.2,141.8,237.4,416.0,0.05,2.5,recovered_v2.18.5
+2026-10-14T15:33:00Z,39.1,140.3,247.8,424.5,0.03,2.4,recovered_v2.18.5
+2026-10-14T15:34:00Z,38.8,137.6,234.0,418.7,0.04,2.2,recovered_v2.18.5
+2026-10-14T15:35:00Z,39.2,137.7,242.9,425.0,0.04,2.1,recovered_v2.18.5
+2026-10-14T15:36:00Z,40.0,138.2,237.8,424.8,0.04,2.2,recovered_v2.18.5
+2026-10-14T15:37:00Z,38.5,135.9,229.7,423.5,0.04,2.7,recovered_v2.18.5
+2026-10-14T15:38:00Z,38.9,137.8,233.8,418.4,0.04,2.0,recovered_v2.18.5
+2026-10-14T15:39:00Z,38.6,138.0,237.1,423.7,0.03,2.0,recovered_v2.18.5
+2026-10-14T15:40:00Z,40.4,134.2,242.4,421.5,0.05,2.8,recovered_v2.18.5
+2026-10-14T15:41:00Z,37.3,134.0,230.3,425.6,0.06,1.7,recovered_v2.18.5
+2026-10-14T15:42:00Z,38.8,134.1,224.1,433.6,0.05,2.0,recovered_v2.18.5
+2026-10-14T15:43:00Z,37.9,132.6,225.3,420.6,0.05,2.0,recovered_v2.18.5
+2026-10-14T15:44:00Z,39.1,137.1,236.8,431.1,0.04,2.2,recovered_v2.18.5
+2026-10-14T15:45:00Z,39.9,135.1,239.9,419.9,0.03,2.3,recovered_v2.18.5
+2026-10-14T15:46:00Z,40.0,136.4,240.7,426.7,0.05,1.9,recovered_v2.18.5
+2026-10-14T15:47:00Z,38.4,141.5,222.9,432.6,0.03,1.9,recovered_v2.18.5
+2026-10-14T15:48:00Z,40.3,136.1,243.5,430.6,0.04,2.1,recovered_v2.18.5
+2026-10-14T15:49:00Z,39.5,140.7,245.0,422.6,0.05,2.4,recovered_v2.18.5
+2026-10-14T15:50:00Z,38.6,140.5,241.1,436.1,0.04,2.4,recovered_v2.18.5
+2026-10-14T15:51:00Z,38.1,140.6,242.7,428.3,0.05,2.2,recovered_v2.18.5
+2026-10-14T15:52:00Z,41.0,140.4,234.0,429.4,0.04,2.5,recovered_v2.18.5
+2026-10-14T15:53:00Z,39.6,138.2,252.0,433.6,0.04,2.4,recovered_v2.18.5
+2026-10-14T15:54:00Z,40.7,142.5,246.6,432.2,0.04,1.9,recovered_v2.18.5
+2026-10-14T15:55:00Z,41.6,141.4,254.4,435.7,0.05,2.3,recovered_v2.18.5
+2026-10-14T15:56:00Z,40.6,146.3,235.6,430.3,0.04,1.9,recovered_v2.18.5
+2026-10-14T15:57:00Z,39.5,136.9,245.7,446.5,0.05,1.8,recovered_v2.18.5
+2026-10-14T15:58:00Z,39.9,139.3,245.2,437.4,0.04,2.2,recovered_v2.18.5
+2026-10-14T15:59:00Z,40.3,147.9,242.9,438.1,0.05,2.4,recovered_v2.18.5
+2026-10-14T16:00:00Z,39.9,148.4,241.2,440.7,0.04,2.1,recovered_v2.18.5
+2026-10-14T16:01:00Z,40.3,141.5,241.3,445.0,0.05,2.3,recovered_v2.18.5
+2026-10-14T16:02:00Z,40.5,148.1,243.5,443.0,0.04,2.2,recovered_v2.18.5
+2026-10-14T16:03:00Z,40.8,142.9,240.8,438.9,0.04,1.9,recovered_v2.18.5
+2026-10-14T16:04:00Z,38.3,138.4,251.0,445.1,0.04,2.3,recovered_v2.18.5
+2026-10-14T16:05:00Z,39.0,142.8,233.7,450.3,0.05,1.9,recovered_v2.18.5
+2026-10-14T16:06:00Z,38.8,138.0,242.0,442.7,0.06,2.3,recovered_v2.18.5
+2026-10-14T16:07:00Z,41.5,143.1,251.5,443.0,0.05,2.5,recovered_v2.18.5
+2026-10-14T16:08:00Z,40.2,137.4,240.0,450.6,0.03,2.6,recovered_v2.18.5
+2026-10-14T16:09:00Z,39.3,139.2,241.5,441.8,0.05,2.2,recovered_v2.18.5
+2026-10-14T16:10:00Z,38.9,142.8,236.9,440.7,0.03,2.1,recovered_v2.18.5
+2026-10-14T16:11:00Z,41.0,142.1,234.2,441.4,0.04,2.4,recovered_v2.18.5
+2026-10-14T16:12:00Z,40.6,141.8,248.4,439.7,0.04,2.4,recovered_v2.18.5
+2026-10-14T16:13:00Z,39.9,140.6,237.8,441.7,0.03,1.7,recovered_v2.18.5
+2026-10-14T16:14:00Z,36.6,136.7,242.5,442.7,0.05,2.3,recovered_v2.18.5
+2026-10-14T16:15:00Z,39.8,140.5,237.9,442.1,0.05,2.3,recovered_v2.18.5
+2026-10-14T16:16:00Z,40.1,146.0,242.3,435.4,0.04,1.6,recovered_v2.18.5
+2026-10-14T16:17:00Z,41.6,138.9,227.4,438.2,0.05,2.1,recovered_v2.18.5
+2026-10-14T16:18:00Z,39.8,136.3,237.9,436.0,0.05,2.1,recovered_v2.18.5
+2026-10-14T16:19:00Z,39.2,140.2,239.1,438.5,0.03,2.5,recovered_v2.18.5
+2026-10-14T16:20:00Z,38.9,138.4,238.9,439.3,0.03,2.2,recovered_v2.18.5
+2026-10-14T16:21:00Z,39.8,138.7,232.8,433.9,0.04,1.9,recovered_v2.18.5
+2026-10-14T16:22:00Z,42.7,145.2,244.6,440.8,0.03,1.8,recovered_v2.18.5
+2026-10-14T16:23:00Z,40.5,145.8,240.6,434.0,0.03,2.2,recovered_v2.18.5
+2026-10-14T16:24:00Z,42.0,140.0,243.8,431.1,0.04,2.7,recovered_v2.18.5
+2026-10-14T16:25:00Z,42.0,149.5,249.1,428.8,0.04,2.1,recovered_v2.18.5
+2026-10-14T16:26:00Z,39.3,139.3,254.3,432.9,0.05,2.2,recovered_v2.18.5
+2026-10-14T16:27:00Z,41.6,144.3,234.6,423.6,0.05,2.2,recovered_v2.18.5
+2026-10-14T16:28:00Z,40.0,144.9,247.9,427.2,0.04,1.8,recovered_v2.18.5
+2026-10-14T16:29:00Z,40.5,140.6,245.3,431.4,0.04,1.7,recovered_v2.18.5
+2026-10-14T16:30:00Z,43.7,145.5,251.5,431.1,0.03,2.2,recovered_v2.18.5</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var CSV_PATH = "assets/incident-latency.csv";
+  var statusEl = document.getElementById("data-status");
+  var chartsEl = document.getElementById("charts");
+  var reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  var narrow = matchMedia("(max-width: 600px)");
+  var rows = [];
+  var range = "incident";
+  var charts = [];
+
+  function parseCSV(text) {
+    var lines = text.trim().split(/\r?\n/);
+    var head = lines.shift().split(",");
+    return lines.map(function (line) {
+      var cells = line.split(",");
+      var r = {};
+      head.forEach(function (h, i) { r[h] = h === "timestamp_utc" || h === "deploy_phase" ? cells[i] : Number(cells[i]); });
+      r.label = r.timestamp_utc.slice(11, 16);
+      return r;
+    });
+  }
+
+  function loadCSV() {
+    var fallback = function () {
+      return { text: document.getElementById("csv-fallback").textContent, live: false };
+    };
+    if (location.protocol === "file:") return Promise.resolve(fallback());
+    return fetch("assets/incident-latency.csv").then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.text().then(function (t) { return { text: t, live: true }; });
+    }).catch(fallback);
+  }
+
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function visibleRows() {
+    if (range === "full") return rows;
+    return rows.filter(function (r) { return r.label >= "14:00" && r.label <= "15:20"; });
+  }
+
+  var phaseBands = {
+    id: "phaseBands",
+    beforeDatasetsDraw: function (chart) {
+      var data = chart.$rows;
+      if (!data || !data.length) return;
+      var x = chart.scales.x, area = chart.chartArea, ctx = chart.ctx;
+      var fills = { "degraded_v2.18.4": css("--bad-soft"), "mitigated_flag_off": css("--warn-soft") };
+      var step = data.length > 1 ? x.getPixelForValue(1) - x.getPixelForValue(0) : 0;
+      ctx.save();
+      var start = 0;
+      for (var i = 1; i <= data.length; i++) {
+        if (i === data.length || data[i].deploy_phase !== data[start].deploy_phase) {
+          var fill = fills[data[start].deploy_phase];
+          if (fill) {
+            var x0 = Math.max(area.left, x.getPixelForValue(start) - step / 2);
+            var x1 = Math.min(area.right, x.getPixelForValue(i - 1) + step / 2);
+            ctx.fillStyle = fill;
+            ctx.fillRect(x0, area.top, x1 - x0, area.bottom - area.top);
+          }
+          start = i;
+        }
+      }
+      var events = [["14:15", "v2.18.4"], ["14:52", "flag off"], ["15:02", "v2.18.5"]];
+      var short = area.right - area.left < 520;
+      ctx.font = "600 11px " + css("--mono");
+      ctx.textBaseline = "top";
+      events.forEach(function (ev, n) {
+        var idx = data.findIndex(function (r) { return r.label === ev[0]; });
+        if (idx < 0) return;
+        var px = x.getPixelForValue(idx) - step / 2;
+        ctx.strokeStyle = css("--muted");
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(px, area.top); ctx.lineTo(px, area.bottom); ctx.stroke();
+        ctx.setLineDash([]);
+        var label = short ? ev[1] : ev[0] + " " + ev[1];
+        var w = ctx.measureText(label).width;
+        var tx = Math.min(px + 4, area.right - w - 2);
+        var ty = area.top + 4 + n * 15;
+        ctx.fillStyle = css("--surface");
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(tx - 2, ty - 1, w + 4, 14);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = css("--ink-2");
+        ctx.fillText(label, tx, ty);
+      });
+      ctx.restore();
+    }
+  };
+
+  function baseOptions(yTitle) {
+    var grid = css("--grid"), muted = css("--muted"), ink = css("--ink");
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: reduceMotion.matches || matchMedia("print").matches ? false : { duration: 400 },
+      interaction: { mode: "index", intersect: false },
+      layout: { padding: { top: 4 } },
+      plugins: {
+        legend: { position: "bottom", labels: { color: ink, usePointStyle: true, pointStyle: "line", boxWidth: 24, padding: 14 } },
+        tooltip: {
+          backgroundColor: css("--surface"), titleColor: ink, bodyColor: css("--ink-2"),
+          borderColor: css("--line"), borderWidth: 1, padding: 10,
+          titleFont: { family: css("--mono") }, bodyFont: { family: css("--mono") },
+          callbacks: { title: function (items) { var r = items[0].chart.$rows[items[0].dataIndex]; return r.label + " UTC · " + r.deploy_phase.replace(/_/g, " "); } }
+        }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: muted, maxRotation: 0, autoSkip: true, maxTicksLimit: narrow.matches ? 5 : 8 }, border: { color: css("--line") } },
+        y: { beginAtZero: true, grid: { color: grid }, ticks: { color: muted }, border: { display: false },
+             title: { display: true, text: yTitle, color: muted } }
+      }
+    };
+  }
+
+  function line(label, data, color, width, axis) {
+    return { label: label, data: data, borderColor: color, backgroundColor: color, borderWidth: width,
+             pointRadius: 0, pointHoverRadius: 3, tension: 0.25, yAxisID: axis || "y" };
+  }
+
+  function build() {
+    charts.forEach(function (c) { c.destroy(); });
+    charts = [];
+    var data = visibleRows();
+    var labels = data.map(function (r) { return r.label; });
+    var pick = function (k) { return data.map(function (r) { return r[k]; }); };
+
+    var lat = new Chart(document.getElementById("latency-chart"), {
+      type: "line",
+      data: { labels: labels, datasets: [
+        line("p95 ms", pick("p95_ms"), css("--s-p95"), 2.5),
+        line("p99 ms", pick("p99_ms"), css("--s-p99"), 1.5),
+        line("p50 ms", pick("p50_ms"), css("--s-p50"), 1.5)
+      ] },
+      options: baseOptions("Latency (ms)"),
+      plugins: [phaseBands]
+    });
+    lat.$rows = data;
+
+    var poolOpts = baseOptions("Pool wait (ms)");
+    poolOpts.scales.y2 = { position: "right", beginAtZero: true, grid: { display: false }, border: { display: false },
+      ticks: { color: css("--muted"), callback: function (v) { return v + "%"; } },
+      title: { display: true, text: "Error rate (%)", color: css("--muted") } };
+    var pool = new Chart(document.getElementById("pool-chart"), {
+      type: "line",
+      data: { labels: labels, datasets: [
+        line("DB pool wait ms", pick("db_pool_wait_ms"), css("--s-pool"), 2.5),
+        line("Error rate %", pick("error_rate_pct"), css("--s-err"), 1.75, "y2")
+      ] },
+      options: poolOpts,
+      plugins: [phaseBands]
+    });
+    pool.$rows = data;
+    charts = [lat, pool];
+  }
+
+  document.querySelectorAll(".seg button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      range = btn.getAttribute("data-range");
+      document.querySelectorAll(".seg button").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
+      if (rows.length && window.Chart) build();
+    });
+  });
+
+  loadCSV().then(function (res) {
+    rows = parseCSV(res.text);
+    var src = res.live
+      ? "Charts read live from <a href=\"" + CSV_PATH + "\" download>" + CSV_PATH + "</a> (" + rows.length + " rows)."
+      : "Charts use an embedded copy of <a href=\"" + CSV_PATH + "\" download>" + CSV_PATH + "</a> (" + rows.length + " rows) because the file could not be fetched here.";
+    statusEl.innerHTML = src;
+    if (!window.Chart) { chartsEl.classList.add("no-charts"); return; }
+    build();
+    var rebuild = function () { if (rows.length) build(); };
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rebuild);
+    matchMedia("print").addEventListener("change", rebuild);
+    reduceMotion.addEventListener("change", rebuild);
+    narrow.addEventListener("change", rebuild);
+  });
+})();
+</script>
+<script type="module">
+const blocks = Array.from(document.querySelectorAll("pre.mermaid"));
+blocks.forEach((el) => { el.dataset.src = el.textContent; });
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const styles = {
+  light: {
+    deg: "classDef hot fill:#fde8e8,stroke:#b91c1c,stroke-width:2px,color:#1b1d21\n  class S,H,R,Q hot",
+    fix: "classDef ok fill:#e6f4ea,stroke:#15803d,stroke-width:2px,color:#1b1d21\n  class S,H,R ok",
+  },
+  dark: {
+    deg: "classDef hot fill:#3b1d1d,stroke:#f87171,stroke-width:2px,color:#eceef1\n  class S,H,R,Q hot",
+    fix: "classDef ok fill:#163322,stroke:#4ade80,stroke-width:2px,color:#eceef1\n  class S,H,R ok",
+  },
+};
+let mermaid;
+async function render() {
+  const mode = dark.matches ? "dark" : "light";
+  mermaid.initialize({ startOnLoad: false, theme: mode === "dark" ? "dark" : "neutral", securityLevel: "strict",
+    flowchart: { htmlLabels: true, curve: "basis" },
+    themeVariables: { edgeLabelBackground: mode === "dark" ? "#181b20" : "#ffffff" }, fontFamily: "ui-sans-serif, system-ui, sans-serif" });
+  blocks.forEach((el) => {
+    el.removeAttribute("data-processed");
+    el.textContent = el.dataset.src + "\n  " + styles[mode][el.dataset.variant];
+  });
+  await mermaid.run({ nodes: blocks });
+  blocks.forEach((el) => {
+    const svg = el.querySelector("svg");
+    if (svg) { svg.setAttribute("role", "img"); svg.setAttribute("aria-label", el.getAttribute("aria-label")); }
+  });
+}
+try {
+  ({ default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.esm.min.mjs"));
+  await render();
+  dark.addEventListener("change", () => { render().catch(() => {}); });
+} catch (err) {
+  blocks.forEach((el) => { el.textContent = el.dataset.src; });
+}
+</script>
+</body>
+</html>

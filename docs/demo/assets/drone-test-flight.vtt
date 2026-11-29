@@ -1,0 +1,10 @@
+WEBVTT
+
+00:00.000 --> 00:02.000
+Baseline hover spin-up: Rev A exhibits 78 Hz arm resonance (0.42 g IMU RMS) while Rev B holds steady at 0.14 g.
+
+00:02.000 --> 00:04.000
+Mid-hover gust disturbance: Rev A horizon oscillates ±3.2° with visible tip flex; Rev B tapered truss damps excitation within one cycle.
+
+00:04.000 --> 00:06.000
+Steady-state telemetry: Rev B reduces rotor RPM by 740 RPM and cuts IMU vibration by 66.7%, extending hover endurance to 28.4 min.

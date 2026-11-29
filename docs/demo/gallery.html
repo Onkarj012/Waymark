@@ -1,0 +1,2060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waymark Report-Kinds Gallery</title>
+<meta name="description" content="Live gallery of all 19 Waymark report kinds running inside one static HTML document with zero backend logic: Tailwind, Alpine, Chart.js, ECharts, Observable Plot, D3, Vega-Lite, Plotly, Tabulator, DuckDB-WASM, Mermaid, Cytoscape, Leaflet, MapLibre GL, Three.js, model-viewer, KaTeX, highlight.js, video, and Reveal.js. Sample data.">
+<meta property="og:title" content="Waymark Report-Kinds Gallery">
+<meta property="og:description" content="Every chart, table, in-browser SQL engine, diagram, map, 3D scene, equation, and media player running live in one static Waymark HTML file. Sample data.">
+<meta property="og:image" content="assets/drone-poster.webp">
+<meta property="og:type" content="website">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d9488'/%3E%3Cpath d='M7 10l4.5 12L16 12.5 20.5 22 25 10' fill='none' stroke='%23fff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+
+<!-- Import map must precede all module scripts -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
+
+<!-- Pinned CDN libraries (matching .skills/waymark/references/report-kinds.md) -->
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.5/dist/cdn.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega@6.4.0/build/vega.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-lite@6.5.0/build/vega-lite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-embed@7.3.0/build/vega-embed.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@4.2.0/plotly.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tabulator-tables@6.7.1/dist/css/tabulator.min.css">
+<script src="https://cdn.jsdelivr.net/npm/tabulator-tables@6.7.1/dist/js/tabulator.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.34.4/dist/cytoscape.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.4.0/dist/model-viewer.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/styles/github-dark.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js"></script>
+
+<style type="text/tailwindcss">
+  @theme {
+    --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+</style>
+
+<style>
+  :root {
+    --bg: #f5f7fa;
+    --surface: #ffffff;
+    --surface-subtle: #f0f4f8;
+    --border: #dfe5ee;
+    --border-strong: #c8d2e0;
+    --ink: #0f172a;
+    --muted: #475569;
+    --accent: #0d9488;
+    --accent-soft: rgba(13, 148, 136, 0.11);
+    --accent-ink: #0f766e;
+    --warn: #b45309;
+    --warn-bg: #fef3c7;
+    --warn-border: #f59e0b;
+    --code-bg: #0d1117;
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+    --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1117;
+      --surface: #121b24;
+      --surface-subtle: #18232f;
+      --border: #22303c;
+      --border-strong: #324557;
+      --ink: #e8eef2;
+      --muted: #8fa1ae;
+      --accent: #2ec4b6;
+      --accent-soft: rgba(46, 196, 182, 0.13);
+      --accent-ink: #5eead4;
+      --warn: #f5b95b;
+      --warn-bg: rgba(242, 165, 65, 0.14);
+      --warn-border: rgba(242, 165, 65, 0.45);
+      --code-bg: #0d1117;
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 18px rgba(0, 0, 0, 0.2);
+    }
+  }
+
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+    overflow-x: hidden;
+  }
+
+  .gallery-shell {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px 16px 64px;
+  }
+
+  @media (min-width: 640px) {
+    .gallery-shell { padding: 28px 24px 80px; }
+  }
+
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--accent-ink);
+    text-decoration: none;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .back-link:hover, .back-link:focus-visible {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    outline: none;
+  }
+
+  .sample-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 5px 11px;
+    border-radius: 999px;
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+  }
+
+  .hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px 20px;
+    box-shadow: var(--shadow-card);
+    margin-bottom: 24px;
+  }
+
+  @media (min-width: 640px) {
+    .hero { padding: 28px 30px; }
+  }
+
+  .hero-kicker {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin: 0 0 8px;
+  }
+
+  .hero h1 {
+    font-size: clamp(1.55rem, 3.2vw, 2.25rem);
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    margin: 0 0 10px;
+    color: var(--ink);
+  }
+
+  .hero-lead {
+    margin: 0 0 16px;
+    color: var(--muted);
+    font-size: 0.96rem;
+    max-width: 72ch;
+  }
+
+  .hero-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+
+  .stat-pill {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--muted);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+
+  .stat-pill strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .jump-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .jump-nav a {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--muted);
+    text-decoration: none;
+    padding: 5px 11px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--surface-subtle);
+    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .jump-nav a:hover, .jump-nav a:focus-visible {
+    color: var(--accent-ink);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    outline: none;
+  }
+
+  .section-block {
+    margin-top: 32px;
+    scroll-margin-top: 16px;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .section-head h2 {
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }
+
+  .section-count {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .cards-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  @media (min-width: 900px) {
+    .cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .card-wide {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .card-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .kind-num {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    padding: 2px 6px;
+    border-radius: 6px;
+  }
+
+  .ver-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .ver-badge {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--muted);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    padding: 2px 7px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+
+  .card-caption {
+    margin: 0 0 14px;
+    font-size: 0.84rem;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+
+  .stage {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    overflow: hidden;
+  }
+
+  .stage-pad {
+    padding: 12px;
+  }
+
+  .stage-260 {
+    height: 260px;
+  }
+
+  .stage-map {
+    height: 270px;
+    isolation: isolate;
+    z-index: 0;
+  }
+
+  .stage-3d {
+    height: 270px;
+    background: radial-gradient(circle at 50% 35%, rgba(46, 196, 182, 0.08), transparent 70%), var(--surface-subtle);
+  }
+
+  /* Observable Plot & D3 & Vega responsive SVGs */
+  #plot-stage svg,
+  #d3-stage svg,
+  #mermaid-stage svg {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+  }
+
+  #plot-stage figure {
+    margin: 0;
+  }
+
+  #vega-stage {
+    width: 100%;
+    min-height: 236px;
+  }
+
+  #vega-stage .vega-embed {
+    width: 100%;
+  }
+
+  /* Mermaid stage */
+  #mermaid-stage {
+    min-height: 240px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    overflow-x: auto;
+  }
+
+  #mermaid-stage pre.mermaid {
+    margin: 0;
+    width: 100%;
+    text-align: center;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+  }
+
+  /* DuckDB SQL explorer */
+  .sql-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .sql-btn {
+    font-family: var(--font-sans);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .sql-btn:hover, .sql-btn:focus-visible {
+    border-color: var(--accent);
+    outline: none;
+  }
+
+  .sql-btn[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .sql-btn[aria-pressed="true"] {
+      color: #071316;
+    }
+  }
+
+  .sql-code {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    line-height: 1.45;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin-bottom: 10px;
+  }
+
+  .sql-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .sql-table-wrap {
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .sql-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sql-table th,
+  .sql-table td {
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .sql-table th {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    background: var(--surface-subtle);
+  }
+
+  .sql-table td.num,
+  .sql-table th.num {
+    text-align: right;
+  }
+
+  .sql-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  /* Tabulator polish & dark mode */
+  .tabulator-wrap {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .tabulator {
+    border: none !important;
+    background: var(--surface) !important;
+    font-family: var(--font-sans) !important;
+    font-size: 0.82rem !important;
+  }
+
+  .tabulator .tabulator-header {
+    background: var(--surface-subtle) !important;
+    border-bottom: 1px solid var(--border) !important;
+    color: var(--muted) !important;
+  }
+
+  .tabulator .tabulator-header .tabulator-col {
+    background: var(--surface-subtle) !important;
+    border-right: 1px solid var(--border) !important;
+    color: var(--ink) !important;
+  }
+
+  .tabulator .tabulator-tableholder .tabulator-table {
+    background: var(--surface) !important;
+    color: var(--ink) !important;
+  }
+
+  .tabulator-row {
+    background: var(--surface) !important;
+    color: var(--ink) !important;
+    border-bottom: 1px solid var(--border) !important;
+  }
+
+  .tabulator-row.tabulator-row-even {
+    background: var(--surface-subtle) !important;
+  }
+
+  .tabulator-row .tabulator-cell {
+    border-right: 1px solid var(--border) !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabulator .tabulator-footer {
+    background: var(--surface-subtle) !important;
+    border-top: 1px solid var(--border) !important;
+    color: var(--muted) !important;
+  }
+
+  .tabulator .tabulator-footer .tabulator-page {
+    background: var(--surface) !important;
+    border: 1px solid var(--border-strong) !important;
+    color: var(--ink) !important;
+    border-radius: 6px;
+  }
+
+  .tabulator .tabulator-footer .tabulator-page.active {
+    background: var(--accent) !important;
+    border-color: var(--accent) !important;
+    color: #ffffff !important;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .tabulator .tabulator-footer .tabulator-page.active {
+      color: #071316 !important;
+    }
+    .leaflet-popup-content-wrapper,
+    .leaflet-popup-tip {
+      background: #121b24;
+      color: #e8eef2;
+    }
+    .maplibregl-popup-content {
+      background: #121b24;
+      color: #e8eef2;
+      border: 1px solid #22303c;
+    }
+    .maplibregl-popup-tip {
+      border-top-color: #121b24;
+    }
+  }
+
+  /* KaTeX card */
+  .katex-box {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+    min-height: 236px;
+    align-content: center;
+  }
+
+  .katex-eq {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    overflow-x: auto;
+  }
+
+  .katex-label {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  /* Code block */
+  .code-stage {
+    background: var(--code-bg);
+    min-height: 236px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .code-stage pre {
+    margin: 0;
+    padding: 14px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    line-height: 1.5;
+    flex: 1;
+  }
+
+  .code-stage pre code.hljs {
+    background: transparent;
+    padding: 0;
+  }
+
+  /* Slides preview card */
+  .slides-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    height: 100%;
+    justify-content: space-between;
+  }
+
+  .slides-thumb-wrap {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    aspect-ratio: 16 / 9;
+    background: #0b1117;
+  }
+
+  .slides-thumb-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .slides-overlay {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: #e8eef2;
+    background: rgba(11, 17, 23, 0.84);
+    border: 1px solid rgba(46, 196, 182, 0.5);
+    padding: 4px 9px;
+    border-radius: 999px;
+    backdrop-filter: blur(4px);
+  }
+
+  .slides-cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .slides-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #ffffff;
+    transition: opacity 0.15s ease;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .slides-cta { color: #071316; }
+  }
+
+  .slides-cta:hover, .slides-cta:focus-visible {
+    opacity: 0.9;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .stage-hint {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 2px 7px;
+    border-radius: 6px;
+    pointer-events: none;
+    opacity: 0.9;
+  }
+
+  .gallery-footer {
+    margin-top: 40px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .gallery-footer a {
+    color: var(--accent-ink);
+    text-decoration: none;
+    font-weight: 500;
+  }
+
+  .gallery-footer a:hover {
+    text-decoration: underline;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media print {
+    .jump-nav, .sql-presets, .stage-hint { display: none !important; }
+    .card { break-inside: avoid; box-shadow: none; }
+    body { background: #ffffff; color: #000000; }
+  }
+</style>
+</head>
+<body>
+<div class="gallery-shell">
+  <header class="top-bar">
+    <a class="back-link" href="index.html">← Back to Waymark Demo</a>
+    <span class="sample-badge" role="status">● Sample data</span>
+  </header>
+
+  <section class="hero" aria-labelledby="gallery-title">
+    <p class="hero-kicker">Waymark Showcase · Complete Capability Matrix</p>
+    <h1 id="gallery-title">Waymark Report-Kinds Gallery</h1>
+    <p class="hero-lead">
+      Every interactive chart, sortable table, in-browser SQL engine, diagram, map, 3D scene, equation, and captioned video below runs live inside a single static Waymark HTML document with zero backend logic.
+    </p>
+    <div class="hero-pills">
+      <span class="stat-pill"><strong>19</strong> report kinds</span>
+      <span class="stat-pill"><strong>1</strong> static HTML file</span>
+      <span class="stat-pill"><strong>8</strong> static assets</span>
+      <span class="stat-pill"><strong>0</strong> server routes</span>
+    </div>
+    <nav class="jump-nav" aria-label="Gallery categories">
+      <a href="#sec-ui">Styling &amp; UI</a>
+      <a href="#sec-charts">Charts</a>
+      <a href="#sec-tables">Tables &amp; SQL</a>
+      <a href="#sec-diagrams">Diagrams</a>
+      <a href="#sec-maps">Maps</a>
+      <a href="#sec-3d">3D Scenes</a>
+      <a href="#sec-math-code">Math &amp; Code</a>
+      <a href="#sec-media-slides">Media &amp; Slides</a>
+    </nav>
+  </section>
+
+  <main>
+    <!-- 1. Styling & UI -->
+    <section id="sec-ui" class="section-block" aria-labelledby="h-ui">
+      <div class="section-head">
+        <h2 id="h-ui">Styling &amp; Interactivity</h2>
+        <span class="section-count">1 of 19</span>
+      </div>
+      <div class="cards-grid">
+        <article class="card card-wide">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">01</span>Tailwind CSS v4 + Alpine.js</h3>
+            <div class="ver-group">
+              <span class="ver-badge">@tailwindcss/browser@4.3.5</span>
+              <span class="ver-badge">alpinejs@3.17.5</span>
+            </div>
+          </div>
+          <p class="card-caption">Runtime Tailwind utility styling paired with declarative Alpine.js tabs and toggles—no build step or framework bundle.</p>
+          <div id="tw-probe" class="hidden" aria-hidden="true">tailwind-probe</div>
+          <div class="stage stage-pad" x-data="{ tab: 'overview', compact: false }">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-200 dark:border-slate-700/80">
+              <div class="inline-flex flex-wrap gap-1.5" role="tablist" aria-label="Architecture views">
+                <button type="button" role="tab" @click="tab = 'overview'" :aria-selected="tab === 'overview'"
+                  :class="tab === 'overview' ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors">Overview</button>
+                <button type="button" role="tab" @click="tab = 'assets'" :aria-selected="tab === 'assets'"
+                  :class="tab === 'assets' ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors">Static Assets</button>
+                <button type="button" role="tab" @click="tab = 'security'" :aria-selected="tab === 'security'"
+                  :class="tab === 'security' ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors">Isolation</button>
+              </div>
+              <button type="button" @click="compact = !compact" :aria-pressed="compact"
+                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer">
+                <span>Density:</span>
+                <span class="font-semibold text-teal-600 dark:text-teal-400" x-text="compact ? 'Compact' : 'Comfortable'"></span>
+              </button>
+            </div>
+            <div :class="compact ? 'py-1 text-xs' : 'py-2 text-sm'" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div x-show="tab === 'overview'" class="sm:col-span-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-3">
+                  <div class="text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">Document Cap</div>
+                  <div class="text-lg font-bold mt-0.5 tabular-nums">1.0 MB</div>
+                  <div class="text-xs text-slate-500 dark:text-slate-400">Self-contained UTF-8 HTML</div>
+                </div>
+                <div class="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-3">
+                  <div class="text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">Asset Cap</div>
+                  <div class="text-lg font-bold mt-0.5 tabular-nums">1.5 MB</div>
+                  <div class="text-xs text-slate-500 dark:text-slate-400">CORS + byte-range streaming</div>
+                </div>
+                <div class="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-3">
+                  <div class="text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">Client State</div>
+                  <div id="alpine-probe" class="text-lg font-bold mt-0.5 text-teal-600 dark:text-teal-400" x-text="'Live'">…</div>
+                  <div class="text-xs text-slate-500 dark:text-slate-400">Reactive tabs &amp; density toggle</div>
+                </div>
+              </div>
+              <div x-show="tab === 'assets'" style="display:none" class="sm:col-span-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-3">
+                <p class="m-0 text-slate-700 dark:text-slate-200">Immutable uploads (JSON, CSV, GeoJSON, GLB, WebP, WebM, VTT) serve with <code class="font-mono text-xs">Access-Control-Allow-Origin: *</code> and HTTP <code class="font-mono text-xs">206 Partial Content</code> range responses.</p>
+              </div>
+              <div x-show="tab === 'security'" style="display:none" class="sm:col-span-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-3">
+                <p class="m-0 text-slate-700 dark:text-slate-200">Published pages run on a dedicated content origin separated from API tokens and owner sessions, with <code class="font-mono text-xs">X-Robots-Tag: noindex, nofollow</code>.</p>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 2. Charts -->
+    <section id="sec-charts" class="section-block" aria-labelledby="h-charts">
+      <div class="section-head">
+        <h2 id="h-charts">Charts &amp; Statistical Graphics</h2>
+        <span class="section-count">6 kinds · 02–07</span>
+      </div>
+      <div class="cards-grid">
+        <!-- 02 Chart.js -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">02</span>Chart.js</h3>
+            <span class="ver-badge">chart.js@4.6.1</span>
+          </div>
+          <p class="card-caption">Smooth quarterly revenue trajectory rising from $529.5k to $599.1k across four sample regions.</p>
+          <div class="stage stage-pad stage-260">
+            <canvas id="chartjs-canvas" role="img" aria-label="Line chart showing quarterly revenue growing from 529.5 thousand dollars in 2025-Q3 to 599.1 thousand dollars in 2026-Q4"></canvas>
+          </div>
+        </article>
+
+        <!-- 03 ECharts -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">03</span>Apache ECharts</h3>
+            <span class="ver-badge">echarts@6.1.0</span>
+          </div>
+          <p class="card-caption">Interactive grouped bar and trend-line comparison with hover tooltips and automatic dark-theme matching.</p>
+          <div id="echarts-stage" class="stage stage-260" role="img" aria-label="Interactive ECharts bar and line chart comparing Q3 and Q4 revenue by region"></div>
+        </article>
+
+        <!-- 04 Observable Plot -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">04</span>Observable Plot</h3>
+            <span class="ver-badge">@observablehq/plot@0.6.19</span>
+          </div>
+          <p class="card-caption">Exploratory scatter plot fetched live from <code class="font-mono text-xs">assets/gallery-measurements.json</code> across three specimen groups.</p>
+          <div id="plot-stage" class="stage stage-pad" style="min-height:260px" role="img" aria-label="Scatter plot of specimen weight versus height colored by group"></div>
+        </article>
+
+        <!-- 05 D3 -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">05</span>D3.js Custom SVG</h3>
+            <span class="ver-badge">d3@7.9.2</span>
+          </div>
+          <p class="card-caption">Bespoke radial gauge and comparative bar graphic constructed programmatically with D3 scales and arcs.</p>
+          <div id="d3-stage" class="stage stage-pad" style="min-height:260px" role="img" aria-label="Custom D3 radial arc gauge showing regional target attainment"></div>
+        </article>
+
+        <!-- 06 Vega-Lite -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">06</span>Vega-Lite</h3>
+            <div class="ver-group">
+              <span class="ver-badge">vega@6.4.0</span>
+              <span class="ver-badge">vega-lite@6.5.0</span>
+              <span class="ver-badge">vega-embed@7.3.0</span>
+            </div>
+          </div>
+          <p class="card-caption">Declarative JSON spec aggregating total revenue by region directly from <code class="font-mono text-xs">assets/gallery-sales.csv</code>.</p>
+          <div class="stage stage-pad" style="min-height:260px">
+            <div id="vega-stage" role="img" aria-label="Vega-Lite bar chart summing revenue by region from gallery-sales.csv"></div>
+          </div>
+        </article>
+
+        <!-- 07 Plotly -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">07</span>Plotly.js</h3>
+            <span class="ver-badge">plotly.js-dist-min@4.2.0</span>
+          </div>
+          <p class="card-caption">Scientific 2D contour surface modeling structural damping response across frequency and stiffness ratios.</p>
+          <div id="plotly-stage" class="stage stage-260" role="img" aria-label="Plotly 2D contour plot of modal response amplitude"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. Tables & In-Browser SQL -->
+    <section id="sec-tables" class="section-block" aria-labelledby="h-tables">
+      <div class="section-head">
+        <h2 id="h-tables">Tables &amp; In-Browser SQL</h2>
+        <span class="section-count">2 kinds · 08–09</span>
+      </div>
+      <div class="cards-grid">
+        <!-- 08 Tabulator -->
+        <article class="card card-wide">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">08</span>Tabulator Data Grid</h3>
+            <span class="ver-badge">tabulator-tables@6.7.1</span>
+          </div>
+          <p class="card-caption">Sortable, paginated 120-row SKU inventory grid loaded via AJAX from <code class="font-mono text-xs">assets/gallery-rows.json</code>.</p>
+          <div class="stage">
+            <div class="tabulator-wrap">
+              <div id="tabulator-grid" aria-label="Sortable SKU inventory table"></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 09 DuckDB-WASM -->
+        <article class="card card-wide">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">09</span>DuckDB-WASM</h3>
+            <span class="ver-badge">@duckdb/duckdb-wasm@1.32.0</span>
+          </div>
+          <p class="card-caption">Full analytical SQL engine running inside a Web Worker over <code class="font-mono text-xs">assets/gallery-sales.csv</code> with one-click presets.</p>
+          <div class="stage stage-pad">
+            <div class="sql-presets" role="group" aria-label="Preset SQL queries">
+              <button type="button" class="sql-btn" data-preset="region" aria-pressed="true">Revenue by Region</button>
+              <button type="button" class="sql-btn" data-preset="quarter" aria-pressed="false">Quarterly Totals</button>
+              <button type="button" class="sql-btn" data-preset="top" aria-pressed="false">Top 6 Quarters</button>
+            </div>
+            <div id="duckdb-sql" class="sql-code">SELECT region, CAST(COUNT(*) AS INTEGER) AS quarters, CAST(SUM(revenue) AS DOUBLE) AS total_usd, ROUND(AVG(revenue)) AS avg_qtr FROM 'sales.csv' GROUP BY region ORDER BY total_usd DESC;</div>
+            <div class="sql-meta">
+              <span id="duckdb-state">Initializing DuckDB-WASM &amp; loading assets/gallery-sales.csv…</span>
+              <span id="duckdb-timing"></span>
+            </div>
+            <div id="duckdb-table-wrap" class="sql-table-wrap">
+              <table class="sql-table">
+                <thead><tr><th>Status</th></tr></thead>
+                <tbody><tr><td>Loading WebAssembly query engine…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4. Diagrams & Graphs -->
+    <section id="sec-diagrams" class="section-block" aria-labelledby="h-diagrams">
+      <div class="section-head">
+        <h2 id="h-diagrams">Diagrams &amp; Network Graphs</h2>
+        <span class="section-count">2 kinds · 10–11</span>
+      </div>
+      <div class="cards-grid">
+        <!-- 10 Mermaid -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">10</span>Mermaid</h3>
+            <span class="ver-badge">mermaid@12.3.0</span>
+          </div>
+          <p class="card-caption">Text-defined flowchart rendered to crisp theme-aware SVG—and readable as plain text if scripting is disabled.</p>
+          <div id="mermaid-stage" class="stage">
+            <pre id="mermaid-diagram" class="mermaid">
+flowchart TD
+  CLI[waymark CLI] --> API[Control Origin]
+  API --> DB[(SQLite / D1)]
+  DB --> PAGE["/p/{id} HTML"]
+  DB --> ASSET["/a/{id}/{name}"]
+  PAGE --> VIEW((Browser))
+  ASSET --> VIEW
+            </pre>
+          </div>
+        </article>
+
+        <!-- 11 Cytoscape -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">11</span>Cytoscape.js</h3>
+            <span class="ver-badge">cytoscape@3.34.4</span>
+          </div>
+          <p class="card-caption">Interactive directed dependency graph with draggable nodes showing asset and document delivery paths.</p>
+          <div class="stage stage-260">
+            <div id="cytoscape-stage" style="width:100%;height:100%" role="img" aria-label="Directed network graph of Waymark asset and page flow"></div>
+            <span class="stage-hint">Drag nodes</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 5. Maps -->
+    <section id="sec-maps" class="section-block" aria-labelledby="h-maps">
+      <div class="section-head">
+        <h2 id="h-maps">Maps &amp; Geospatial</h2>
+        <span class="section-count">2 kinds · 12–13</span>
+      </div>
+      <div class="cards-grid">
+        <!-- 12 Leaflet -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">12</span>Leaflet + OpenStreetMap</h3>
+            <span class="ver-badge">leaflet@1.9.4</span>
+          </div>
+          <p class="card-caption">Slippy raster map plotting five North Atlantic ocean buoys from <code class="font-mono text-xs">assets/gallery-sites.geojson</code>.</p>
+          <div id="leaflet-stage" class="stage stage-map" role="region" aria-label="Leaflet map of sample North Atlantic buoys"></div>
+        </article>
+
+        <!-- 13 MapLibre GL -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">13</span>MapLibre GL</h3>
+            <span class="ver-badge">maplibre-gl@5.24.0</span>
+          </div>
+          <p class="card-caption">GPU-accelerated vector map using OpenFreeMap Liberty tiles overlaid with live GeoJSON buoy markers.</p>
+          <div id="maplibre-stage" class="stage stage-map" role="region" aria-label="MapLibre GL vector map of sample North Atlantic buoys"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 6. 3D Scenes -->
+    <section id="sec-3d" class="section-block" aria-labelledby="h-3d">
+      <div class="section-head">
+        <h2 id="h-3d">3D Models &amp; WebGL</h2>
+        <span class="section-count">2 kinds · 14–15</span>
+      </div>
+      <div class="cards-grid">
+        <!-- 14 Three.js -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">14</span>Three.js + OrbitControls</h3>
+            <span class="ver-badge">three@0.187.0</span>
+          </div>
+          <p class="card-caption">Custom WebGL scene loading <code class="font-mono text-xs">assets/drone-frame-v2.glb</code> via import map with damped orbit controls.</p>
+          <div class="stage stage-3d">
+            <canvas id="three-canvas" style="width:100%;height:100%;display:block" aria-label="Interactive Three.js 3D view of the Kite-4 drone airframe"></canvas>
+            <span class="stage-hint">Drag to orbit</span>
+          </div>
+        </article>
+
+        <!-- 15 model-viewer -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">15</span>&lt;model-viewer&gt;</h3>
+            <span class="ver-badge">@google/model-viewer@4.4.0</span>
+          </div>
+          <p class="card-caption">Zero-code 3D and AR web component embedding <code class="font-mono text-xs">assets/drone-frame-v2.glb</code> with a WebP poster fallback.</p>
+          <div class="stage stage-3d">
+            <model-viewer id="mv-stage"
+              src="assets/drone-frame-v2.glb"
+              poster="assets/drone-poster.webp"
+              alt="Kite-4 Rev B carbon drone frame 3D model"
+              camera-controls
+              disable-zoom
+              auto-rotate
+              shadow-intensity="1"
+              loading="eager"
+              style="width:100%;height:100%;display:block;background:transparent">
+            </model-viewer>
+            <span class="stage-hint">Drag to rotate</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 7. Math & Code -->
+    <section id="sec-math-code" class="section-block" aria-labelledby="h-math-code">
+      <div class="section-head">
+        <h2 id="h-math-code">Math &amp; Syntax Highlighting</h2>
+        <span class="section-count">2 kinds · 16–17</span>
+      </div>
+      <div class="cards-grid">
+        <!-- 16 KaTeX -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">16</span>KaTeX</h3>
+            <span class="ver-badge">katex@0.19.1</span>
+          </div>
+          <p class="card-caption">Fast, publication-grade LaTeX typesetting for structural modal frequency and rotor hover-power equations.</p>
+          <div id="katex-stage" class="stage katex-box">
+            <div class="katex-eq">
+              <div class="katex-label">Cantilever First Bending Mode</div>
+              <div>$$f_1 = \frac{1.875^2}{2\pi L^2}\sqrt{\frac{EI}{\rho A}}$$</div>
+            </div>
+            <div class="katex-eq">
+              <div class="katex-label">Ideal Induced Hover Power</div>
+              <div>$$P_{\text{hover}} = \sqrt{\frac{T^3}{2 \rho_{\text{air}} A_{\text{disk}}}} \quad (\text{inline: } \eta = 0.78)$$</div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 17 highlight.js -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">17</span>highlight.js</h3>
+            <span class="ver-badge">@highlightjs/cdn-assets@11.12.0</span>
+          </div>
+          <p class="card-caption">Automatic syntax highlighting for Go source snippets with accessible dark-theme contrast.</p>
+          <div class="stage code-stage">
+            <pre><code id="hljs-code" class="language-go">package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func servePage(w http.ResponseWriter, html []byte) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	fmt.Fprintf(w, "%s", html)
+}</code></pre>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 8. Media & Slides -->
+    <section id="sec-media-slides" class="section-block" aria-labelledby="h-media-slides">
+      <div class="section-head">
+        <h2 id="h-media-slides">Media &amp; Slide Decks</h2>
+        <span class="section-count">2 kinds · 18–19</span>
+      </div>
+      <div class="cards-grid">
+        <!-- 18 Media -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">18</span>HTML5 Video + WebVTT</h3>
+            <span class="ver-badge">video/webm · track/vtt</span>
+          </div>
+          <p class="card-caption">Byte-range seekable <code class="font-mono text-xs">assets/drone-test-flight.webm</code> clip paired with timed WebVTT telemetry captions.</p>
+          <div class="stage stage-pad">
+            <video id="flight-video"
+              controls
+              preload="metadata"
+              playsinline
+              poster="assets/drone-poster.webp"
+              style="width:100%;aspect-ratio:16/9;display:block;border-radius:8px;background:#000">
+              <source src="assets/drone-test-flight.webm" type="video/webm">
+              <track kind="captions" src="assets/drone-test-flight.vtt" srclang="en" label="English" default>
+              Your browser does not support embedded WebM video.
+            </video>
+          </div>
+        </article>
+
+        <!-- 19 Slides (Reveal.js) -->
+        <article class="card">
+          <div class="card-head">
+            <h3 class="card-title"><span class="kind-num">19</span>Slides (Reveal.js)</h3>
+            <span class="ver-badge">reveal.js@6.0.2</span>
+          </div>
+          <p class="card-caption">Full-viewport keyboard-navigable presentation deck with speaker notes and print-PDF export—hosted as a companion page.</p>
+          <div class="stage slides-stage">
+            <div class="slides-thumb-wrap">
+              <img id="slides-thumb" src="assets/drone-poster.webp" alt="Preview thumbnail of the Kite-4 Rev B Design Review Reveal.js slide deck" width="640" height="360">
+              <span class="slides-overlay">7 slides · Kite-4 Rev B Design Review</span>
+            </div>
+            <div class="slides-cta-row">
+              <span class="text-xs" style="color:var(--muted)">Reveal.js owns the full viewport; launch the live deck directly.</span>
+              <a id="slides-link" class="slides-cta" href="design-review-slides.html">Open slide deck →</a>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="gallery-footer">
+    <span>All figures, buoy positions, inventory rows, and flight telemetry on this page are synthetic <strong>sample data</strong>.</span>
+    <span class="flex flex-wrap gap-4">
+      <a href="index.html">← Back to Waymark Demo</a>
+      <a href="design-review-slides.html">Kite-4 Slides Deck →</a>
+    </span>
+  </footer>
+</div>
+
+<script type="module">
+const status = (window.__galleryStatus = {});
+const setOk = (key) => { status[key] = "ok"; };
+const setErr = (key, err) => {
+  const msg = err && err.message ? err.message : String(err);
+  status[key] = "error: " + msg;
+};
+
+const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const palette = isDark
+  ? {
+      ink: "#e8eef2",
+      muted: "#8fa1ae",
+      grid: "rgba(143, 161, 174, 0.16)",
+      border: "#22303c",
+      surface: "#121b24",
+      accent: "#2ec4b6",
+      accentFill: "rgba(46, 196, 182, 0.18)",
+      blue: "#60a5fa",
+      amber: "#f5b95b",
+      coral: "#fb7185",
+    }
+  : {
+      ink: "#0f172a",
+      muted: "#475569",
+      grid: "rgba(15, 23, 42, 0.09)",
+      border: "#dfe5ee",
+      surface: "#ffffff",
+      accent: "#0d9488",
+      accentFill: "rgba(13, 148, 136, 0.14)",
+      blue: "#2563eb",
+      amber: "#d97706",
+      coral: "#e11d48",
+    };
+
+function waitFor(predicate, timeoutMs = 15000, intervalMs = 60) {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const tick = () => {
+      try {
+        const val = predicate();
+        if (val) return resolve(val);
+      } catch (_) {}
+      if (Date.now() - start >= timeoutMs) return reject(new Error("timed out waiting for readiness"));
+      setTimeout(tick, intervalMs);
+    };
+    tick();
+  });
+}
+
+async function runKind(key, fn) {
+  try {
+    await fn();
+    if (!status[key]) setOk(key);
+  } catch (err) {
+    setErr(key, err);
+  }
+}
+
+await new Promise((r) => (document.readyState === "complete" ? r() : window.addEventListener("load", r, { once: true })));
+
+// Honor reduced motion for model-viewer
+if (reducedMotion) {
+  const mvEl = document.getElementById("mv-stage");
+  if (mvEl) mvEl.removeAttribute("auto-rotate");
+}
+
+const tasks = [
+  // 01a. Tailwind CSS v4
+  runKind("tailwind", async () => {
+    await waitFor(() => getComputedStyle(document.getElementById("tw-probe")).display === "none", 8000);
+  }),
+
+  // 01b. Alpine.js
+  runKind("alpine", async () => {
+    await waitFor(() => document.getElementById("alpine-probe").textContent.trim() === "Live", 8000);
+  }),
+
+  // 02. Chart.js
+  runKind("chartjs", async () => {
+    if (typeof Chart === "undefined") throw new Error("Chart.js failed to load");
+    const ctx = document.getElementById("chartjs-canvas");
+    new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: ["2025-Q3", "2025-Q4", "2026-Q1", "2026-Q2", "2026-Q3", "2026-Q4"],
+        datasets: [
+          {
+            label: "Total Revenue ($k)",
+            data: [529.5, 603.5, 506.5, 571.7, 583.3, 599.1],
+            borderColor: palette.accent,
+            backgroundColor: palette.accentFill,
+            fill: true,
+            tension: 0.32,
+            pointRadius: 3.5,
+            pointHoverRadius: 5,
+            borderWidth: 2.2,
+          },
+          {
+            label: "Meridian ($k)",
+            data: [161.9, 185.8, 161.4, 176.6, 185.7, 184.8],
+            borderColor: palette.blue,
+            backgroundColor: "transparent",
+            borderDash: [5, 4],
+            tension: 0.3,
+            pointRadius: 3,
+            borderWidth: 1.8,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: reducedMotion ? false : { duration: 400 },
+        plugins: {
+          legend: { labels: { color: palette.muted, boxWidth: 12, font: { size: 11 } } },
+        },
+        scales: {
+          x: { ticks: { color: palette.muted, font: { size: 11 } }, grid: { color: palette.grid } },
+          y: {
+            ticks: { color: palette.muted, font: { size: 11 }, callback: (v) => "$" + v + "k" },
+            grid: { color: palette.grid },
+          },
+        },
+      },
+    });
+    if (!Chart.getChart(ctx)) throw new Error("chart instance missing");
+  }),
+
+  // 03. ECharts
+  runKind("echarts", async () => {
+    if (typeof echarts === "undefined") throw new Error("ECharts failed to load");
+    const el = document.getElementById("echarts-stage");
+    const chart = echarts.init(el, isDark ? "dark" : null);
+    chart.setOption({
+      backgroundColor: "transparent",
+      animation: !reducedMotion,
+      tooltip: { trigger: "axis" },
+      legend: { top: 8, textStyle: { color: palette.muted, fontSize: 11 } },
+      grid: { left: 48, right: 18, top: 38, bottom: 28 },
+      xAxis: {
+        type: "category",
+        data: ["Meridian", "Northwind", "Harborline", "Highland"],
+        axisLabel: { color: palette.muted, fontSize: 11 },
+        axisLine: { lineStyle: { color: palette.border } },
+      },
+      yAxis: {
+        type: "value",
+        axisLabel: { color: palette.muted, fontSize: 11, formatter: (v) => "$" + v + "k" },
+        splitLine: { lineStyle: { color: palette.grid } },
+      },
+      series: [
+        { name: "2026-Q3", type: "bar", barMaxWidth: 22, itemStyle: { color: palette.blue, borderRadius: [4, 4, 0, 0] }, data: [185.7, 162.1, 130.5, 105.0] },
+        { name: "2026-Q4", type: "bar", barMaxWidth: 22, itemStyle: { color: palette.accent, borderRadius: [4, 4, 0, 0] }, data: [184.8, 169.0, 135.3, 110.0] },
+      ],
+    });
+    new ResizeObserver(() => chart.resize()).observe(el);
+    if (!chart.getOption().series || chart.getOption().series.length !== 2) throw new Error("missing series");
+  }),
+
+  // 04. Observable Plot + assets/gallery-measurements.json
+  runKind("observablePlot", async () => {
+    const Plot = await import("https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.19/+esm");
+    const res = await fetch("assets/gallery-measurements.json");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const container = document.getElementById("plot-stage");
+    const chartEl = Plot.plot({
+      width: 520,
+      height: 220,
+      marginLeft: 44,
+      marginBottom: 36,
+      style: { background: "transparent", color: palette.ink, fontSize: "11px" },
+      x: { label: "Weight (g)", grid: true },
+      y: { label: "Height (mm)", grid: true },
+      color: {
+        legend: true,
+        domain: ["Specimen-A", "Specimen-B", "Specimen-C"],
+        range: [palette.accent, palette.blue, palette.amber],
+      },
+      marks: [
+        Plot.dot(data, {
+          x: "weight",
+          y: "height",
+          fill: "group",
+          fillOpacity: 0.85,
+          r: 4.5,
+          tip: true,
+        }),
+      ],
+    });
+    container.replaceChildren(chartEl);
+    if (!container.querySelector("circle")) throw new Error("no circles rendered");
+  }),
+
+  // 05. D3 custom radial/bar SVG graphic
+  runKind("d3", async () => {
+    const d3 = await import("https://cdn.jsdelivr.net/npm/d3@7.9.2/+esm");
+    const data = [
+      { region: "Meridian", pct: 96, color: palette.accent },
+      { region: "Northwind", pct: 88, color: palette.blue },
+      { region: "Harborline", pct: 74, color: palette.amber },
+      { region: "Highland", pct: 64, color: palette.coral },
+    ];
+    const width = 460;
+    const height = 230;
+    const container = d3.select("#d3-stage");
+    container.selectAll("*").remove();
+    const svg = container
+      .append("svg")
+      .attr("viewBox", `0 0 ${width} ${height}`)
+      .attr("width", width)
+      .attr("height", height);
+
+    const cx = 114;
+    const cy = 116;
+    const radialGroup = svg.append("g").attr("transform", `translate(${cx},${cy})`);
+    const maxR = 96;
+    const ringW = 10;
+    const gap = 4;
+
+    data.forEach((d, i) => {
+      const outerR = maxR - i * (ringW + gap);
+      const innerR = outerR - ringW;
+      const trackArc = d3.arc().innerRadius(innerR).outerRadius(outerR).startAngle(0).endAngle(Math.PI * 1.5).cornerRadius(5);
+      const valArc = d3.arc().innerRadius(innerR).outerRadius(outerR).startAngle(0).endAngle((d.pct / 100) * Math.PI * 1.5).cornerRadius(5);
+
+      radialGroup.append("path").attr("d", trackArc()).attr("fill", palette.grid);
+      radialGroup.append("path").attr("d", valArc()).attr("fill", d.color);
+    });
+
+    radialGroup
+      .append("text")
+      .attr("text-anchor", "middle")
+      .attr("dy", "-0.05em")
+      .attr("fill", palette.ink)
+      .attr("font-size", "16")
+      .attr("font-weight", "700")
+      .text("80.5%");
+
+    radialGroup
+      .append("text")
+      .attr("text-anchor", "middle")
+      .attr("dy", "1.35em")
+      .attr("fill", palette.muted)
+      .attr("font-size", "9.5")
+      .text("Avg Quota");
+
+    // Paired horizontal bars on the right
+    const barG = svg.append("g").attr("transform", "translate(238, 36)");
+    const xScale = d3.scaleLinear().domain([0, 100]).range([0, 170]);
+    data.forEach((d, i) => {
+      const y = i * 44;
+      barG.append("text").attr("x", 0).attr("y", y + 11).attr("fill", palette.ink).attr("font-size", "12").attr("font-weight", "600").text(d.region);
+      barG.append("text").attr("x", 170).attr("y", y + 11).attr("text-anchor", "end").attr("fill", palette.muted).attr("font-size", "11").attr("font-family", "monospace").text(d.pct + "%");
+      barG.append("rect").attr("x", 0).attr("y", y + 18).attr("width", 170).attr("height", 8).attr("rx", 4).attr("fill", palette.grid);
+      barG.append("rect").attr("x", 0).attr("y", y + 18).attr("width", xScale(d.pct)).attr("height", 8).attr("rx", 4).attr("fill", d.color);
+    });
+
+    if (!document.querySelector("#d3-stage svg path")) throw new Error("D3 SVG empty");
+  }),
+
+  // 06. Vega-Lite + assets/gallery-sales.csv
+  runKind("vegaLite", async () => {
+    if (typeof vegaEmbed === "undefined") throw new Error("vegaEmbed failed to load");
+    const spec = {
+      $schema: "https://vega.github.io/schema/vega-lite/v6.json",
+      width: "container",
+      height: 196,
+      background: null,
+      autosize: { type: "fit", contains: "padding" },
+      data: { url: "assets/gallery-sales.csv" },
+      mark: { type: "bar", cornerRadiusEnd: 4, tooltip: true },
+      encoding: {
+        x: {
+          field: "region",
+          type: "nominal",
+          sort: "-y",
+          title: null,
+          axis: { labelAngle: 0, labelColor: palette.muted, domainColor: palette.border, tickColor: palette.border },
+        },
+        y: {
+          field: "revenue",
+          type: "quantitative",
+          aggregate: "sum",
+          title: "Total Revenue ($)",
+          axis: { format: "$.2s", labelColor: palette.muted, titleColor: palette.muted, gridColor: palette.grid, domainColor: palette.border },
+        },
+        color: {
+          field: "region",
+          type: "nominal",
+          legend: null,
+          scale: { range: [palette.accent, palette.blue, palette.amber, palette.coral] },
+        },
+      },
+      config: {
+        view: { stroke: "transparent" },
+      },
+    };
+    const res = await vegaEmbed("#vega-stage", spec, { actions: false, renderer: "svg" });
+    await res.view.runAsync();
+    if (res.view.data("source_0").length === 0) throw new Error("no CSV rows loaded");
+  }),
+
+  // 07. Plotly
+  runKind("plotly", async () => {
+    if (typeof Plotly === "undefined") throw new Error("Plotly failed to load");
+    const el = document.getElementById("plotly-stage");
+    const xs = Array.from({ length: 24 }, (_, i) => 60 + i * 4);
+    const ys = Array.from({ length: 18 }, (_, j) => 0.4 + j * 0.08);
+    const z = ys.map((stiff) =>
+      xs.map((freq) => {
+        const f0 = 75 + stiff * 36;
+        const detune = (freq - f0) / 14;
+        return +(1.0 / Math.sqrt(1 + detune * detune) * (1.25 - 0.35 * stiff)).toFixed(3);
+      })
+    );
+    await Plotly.newPlot(
+      el,
+      [
+        {
+          type: "contour",
+          x: xs,
+          y: ys,
+          z,
+          colorscale: isDark ? "Teal" : "YlGnBu",
+          contours: { coloring: "heatmap", showlines: true },
+          colorbar: { thickness: 10, tickfont: { color: palette.muted, size: 10 } },
+        },
+      ],
+      {
+        margin: { t: 18, r: 16, b: 38, l: 48 },
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: { color: palette.muted, size: 11 },
+        xaxis: { title: { text: "Excitation (Hz)", font: { size: 11 } }, gridcolor: palette.grid },
+        yaxis: { title: { text: "Stiffness Ratio", font: { size: 11 } }, gridcolor: palette.grid },
+      },
+      { responsive: true, displayModeBar: false }
+    );
+    if (!el.querySelector(".main-svg")) throw new Error("Plotly SVG missing");
+  }),
+
+  // 08. Tabulator + assets/gallery-rows.json
+  runKind("tabulator", () => new Promise((resolve, reject) => {
+    if (typeof Tabulator === "undefined") return reject(new Error("Tabulator failed to load"));
+    const grid = new Tabulator("#tabulator-grid", {
+      ajaxURL: "assets/gallery-rows.json",
+      layout: "fitColumns",
+      pagination: true,
+      paginationSize: 7,
+      initialSort: [{ column: "revenue_usd", dir: "desc" }],
+      columns: [
+        { title: "SKU", field: "sku", minWidth: 105 },
+        { title: "Region", field: "region", minWidth: 110 },
+        { title: "Units", field: "units", sorter: "number", hozAlign: "right", minWidth: 80 },
+        {
+          title: "Revenue",
+          field: "revenue_usd",
+          sorter: "number",
+          hozAlign: "right",
+          minWidth: 110,
+          formatter: (cell) => "$" + Number(cell.getValue()).toLocaleString("en-US"),
+        },
+        {
+          title: "Status",
+          field: "status",
+          minWidth: 120,
+          formatter: (cell) => {
+            const val = String(cell.getValue() || "");
+            const color = val === "In Stock" ? palette.accent : val === "Low Stock" ? palette.amber : val === "Backorder" ? palette.coral : palette.muted;
+            const span = document.createElement("span");
+            span.textContent = val;
+            span.style.color = color;
+            span.style.fontWeight = "600";
+            return span;
+          },
+        },
+      ],
+    });
+    grid.on("dataLoaded", (rows) => {
+      if (Array.isArray(rows) && rows.length > 0) resolve();
+      else reject(new Error("empty rows"));
+    });
+    grid.on("dataLoadError", () => reject(new Error("Tabulator AJAX load error")));
+  })),
+
+  // 09. DuckDB-WASM + assets/gallery-sales.csv
+  runKind("duckdb", async () => {
+    const stateEl = document.getElementById("duckdb-state");
+    const timingEl = document.getElementById("duckdb-timing");
+    const sqlEl = document.getElementById("duckdb-sql");
+    const tableWrap = document.getElementById("duckdb-table-wrap");
+    const buttons = Array.from(document.querySelectorAll(".sql-btn"));
+
+    const presets = {
+      region: "SELECT region, CAST(COUNT(*) AS INTEGER) AS quarters, CAST(SUM(revenue) AS DOUBLE) AS total_usd, ROUND(AVG(revenue)) AS avg_qtr FROM 'sales.csv' GROUP BY region ORDER BY total_usd DESC;",
+      quarter: "SELECT quarter, CAST(SUM(revenue) AS DOUBLE) AS total_usd, CAST(MAX(revenue) AS DOUBLE) AS top_region_usd, CAST(MIN(revenue) AS DOUBLE) AS min_region_usd FROM 'sales.csv' GROUP BY quarter ORDER BY quarter;",
+      top: "SELECT region, quarter, CAST(revenue AS DOUBLE) AS revenue_usd FROM 'sales.csv' ORDER BY revenue DESC LIMIT 6;",
+    };
+
+    const duckdb = await import("https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm");
+    const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
+    const workerUrl = URL.createObjectURL(new Blob([`importScripts("${bundle.mainWorker}");`], { type: "text/javascript" }));
+    const logger = duckdb.VoidLogger ? new duckdb.VoidLogger() : new duckdb.ConsoleLogger(duckdb.LogLevel ? duckdb.LogLevel.ERROR : 4);
+    const db = new duckdb.AsyncDuckDB(logger, new Worker(workerUrl));
+    await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+    URL.revokeObjectURL(workerUrl);
+
+    const csvRes = await fetch("assets/gallery-sales.csv");
+    if (!csvRes.ok) throw new Error("CSV fetch HTTP " + csvRes.status);
+    const bytes = new Uint8Array(await csvRes.arrayBuffer());
+    await db.registerFileBuffer("sales.csv", bytes);
+    const conn = await db.connect();
+
+    function formatCell(col, val) {
+      if (typeof val === "bigint") val = Number(val);
+      if (typeof val === "number") {
+        if (col.includes("usd") || col.includes("qtr") || col === "revenue") {
+          return "$" + val.toLocaleString("en-US");
+        }
+        return val.toLocaleString("en-US");
+      }
+      return String(val ?? "");
+    }
+
+    async function runPreset(key) {
+      const sql = presets[key];
+      sqlEl.textContent = sql;
+      buttons.forEach((btn) => btn.setAttribute("aria-pressed", String(btn.dataset.preset === key)));
+      const t0 = performance.now();
+      const result = await conn.query(sql);
+      const elapsed = (performance.now() - t0).toFixed(1);
+      const cols = result.schema.fields.map((f) => f.name);
+      const rows = result.toArray().map((r) => r.toJSON());
+
+      const table = document.createElement("table");
+      table.className = "sql-table";
+      const thead = document.createElement("thead");
+      const htr = document.createElement("tr");
+      cols.forEach((c) => {
+        const th = document.createElement("th");
+        th.textContent = c;
+        if (rows[0] && (typeof rows[0][c] === "number" || typeof rows[0][c] === "bigint")) th.className = "num";
+        htr.appendChild(th);
+      });
+      thead.appendChild(htr);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      rows.forEach((row) => {
+        const tr = document.createElement("tr");
+        cols.forEach((c) => {
+          const td = document.createElement("td");
+          const raw = row[c];
+          if (typeof raw === "number" || typeof raw === "bigint") td.className = "num";
+          td.textContent = formatCell(c, raw);
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      tableWrap.replaceChildren(table);
+      stateEl.textContent = `Ready · ${rows.length} rows returned from sales.csv (24 input rows)`;
+      timingEl.textContent = `${elapsed} ms`;
+      return rows.length;
+    }
+
+    buttons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        runPreset(btn.dataset.preset).catch((e) => {
+          stateEl.textContent = "Query error: " + String(e.message || e);
+        });
+      });
+    });
+
+    const rowCount = await runPreset("region");
+    if (rowCount !== 4) throw new Error("expected 4 region rows, got " + rowCount);
+  }),
+
+  // 10. Mermaid
+  runKind("mermaid", async () => {
+    const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.esm.min.mjs");
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      theme: isDark ? "dark" : "neutral",
+      fontFamily: "inherit",
+    });
+    await mermaid.run({ nodes: [document.getElementById("mermaid-diagram")] });
+    if (!document.querySelector("#mermaid-stage svg")) throw new Error("Mermaid SVG missing");
+  }),
+
+  // 11. Cytoscape
+  runKind("cytoscape", async () => {
+    if (typeof cytoscape === "undefined") throw new Error("Cytoscape failed to load");
+    const container = document.getElementById("cytoscape-stage");
+    const cy = cytoscape({
+      container,
+      userZoomingEnabled: false,
+      userPanningEnabled: true,
+      boxSelectionEnabled: false,
+      elements: [
+        { data: { id: "cli", label: "waymark CLI" }, position: { x: 60, y: 110 } },
+        { data: { id: "ctrl", label: "Control API" }, position: { x: 185, y: 110 } },
+        { data: { id: "store", label: "SQLite / D1" }, position: { x: 310, y: 110 } },
+        { data: { id: "page", label: "/p/{id}" }, position: { x: 435, y: 65 } },
+        { data: { id: "asset", label: "/a/{id}/{name}" }, position: { x: 435, y: 155 } },
+        { data: { id: "browser", label: "Browser" }, position: { x: 560, y: 110 } },
+        { data: { id: "e1", source: "cli", target: "ctrl" } },
+        { data: { id: "e2", source: "ctrl", target: "store" } },
+        { data: { id: "e3", source: "store", target: "page" } },
+        { data: { id: "e4", source: "store", target: "asset" } },
+        { data: { id: "e5", source: "page", target: "browser" } },
+        { data: { id: "e6", source: "asset", target: "browser" } },
+      ],
+      style: [
+        {
+          selector: "node",
+          style: {
+            label: "data(label)",
+            "text-valign": "center",
+            "text-halign": "center",
+            color: palette.ink,
+            "background-color": palette.surface,
+            "border-width": 2,
+            "border-color": palette.accent,
+            shape: "round-rectangle",
+            width: 96,
+            height: 36,
+            "font-size": 11,
+            "font-weight": 600,
+          },
+        },
+        {
+          selector: "edge",
+          style: {
+            width: 2,
+            "line-color": palette.muted,
+            "target-arrow-color": palette.accent,
+            "target-arrow-shape": "triangle",
+            "curve-style": "bezier",
+          },
+        },
+      ],
+      layout: { name: "preset", fit: true, padding: 24 },
+    });
+    new ResizeObserver(() => {
+      cy.resize();
+      cy.fit(undefined, 20);
+    }).observe(container);
+    if (cy.nodes().length !== 6) throw new Error("unexpected node count");
+  }),
+
+  // 12. Leaflet + OSM tiles + assets/gallery-sites.geojson
+  runKind("leaflet", () => new Promise((resolve, reject) => {
+    if (typeof L === "undefined") return reject(new Error("Leaflet failed to load"));
+    const map = L.map("leaflet-stage", { scrollWheelZoom: false }).setView([45.6, -35.0], 4);
+    const tileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      referrerPolicy: "strict-origin-when-cross-origin",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+
+    let tilesLoaded = 0;
+    tileLayer.on("tileload", () => { tilesLoaded++; });
+
+    fetch("assets/gallery-sites.geojson")
+      .then((r) => {
+        if (!r.ok) throw new Error("GeoJSON HTTP " + r.status);
+        return r.json();
+      })
+      .then((geo) => {
+        const layer = L.geoJSON(geo, {
+          pointToLayer: (feature, latlng) => {
+            const maint = feature.properties && feature.properties.status === "Maintenance";
+            return L.circleMarker(latlng, {
+              radius: 7,
+              color: "#ffffff",
+              weight: 2,
+              fillColor: maint ? "#f59e0b" : "#0d9488",
+              fillOpacity: 0.95,
+            });
+          },
+          onEachFeature: (feature, lyr) => {
+            const p = feature.properties || {};
+            const box = document.createElement("div");
+            const strong = document.createElement("strong");
+            strong.textContent = `${p.id || ""} · ${p.name || ""}`;
+            const meta = document.createElement("div");
+            meta.textContent = `${p.status || ""} · Depth ${p.depth_m || 0} m`;
+            box.append(strong, meta);
+            lyr.bindPopup(box);
+          },
+        }).addTo(map);
+        map.fitBounds(layer.getBounds(), { padding: [26, 26], maxZoom: 6 });
+        new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("leaflet-stage"));
+
+        const deadline = Date.now() + 8000;
+        const checkTiles = () => {
+          if (tilesLoaded > 0) return resolve();
+          if (Date.now() >= deadline) return resolve(); // GeoJSON rendered even if tiles are slow
+          setTimeout(checkTiles, 200);
+        };
+        checkTiles();
+      })
+      .catch(reject);
+  })),
+
+  // 13. MapLibre GL + OpenFreeMap + assets/gallery-sites.geojson
+  runKind("maplibre", () => new Promise((resolve, reject) => {
+    if (typeof maplibregl === "undefined") return reject(new Error("MapLibre GL failed to load"));
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve();
+    };
+    const timer = setTimeout(() => finish(new Error("MapLibre load timeout")), 25000);
+    const map = new maplibregl.Map({
+      container: "maplibre-stage",
+      style: "https://tiles.openfreemap.org/styles/liberty",
+      center: [-35.0, 45.6],
+      zoom: 3.2,
+      scrollZoom: false,
+    });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.on("error", (e) => {
+      if (!settled) {
+        clearTimeout(timer);
+        finish(new Error(String(e && e.error && e.error.message || "MapLibre error")));
+      }
+    });
+    map.on("load", () => {
+      clearTimeout(timer);
+      map.addSource("buoys", { type: "geojson", data: "assets/gallery-sites.geojson" });
+      map.addLayer({
+        id: "buoys-circle",
+        type: "circle",
+        source: "buoys",
+        paint: {
+          "circle-radius": 7,
+          "circle-color": ["match", ["get", "status"], "Maintenance", "#f59e0b", "#0d9488"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
+      map.on("click", "buoys-circle", (ev) => {
+        const feat = ev.features && ev.features[0];
+        if (!feat) return;
+        const p = feat.properties || {};
+        const el = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.textContent = `${p.id || ""} · ${p.name || ""}`;
+        const meta = document.createElement("div");
+        meta.textContent = `${p.status || ""} · Depth ${p.depth_m || 0} m`;
+        el.append(strong, meta);
+        new maplibregl.Popup().setLngLat(feat.geometry.coordinates).setDOMContent(el).addTo(map);
+      });
+      map.on("mouseenter", "buoys-circle", () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", "buoys-circle", () => { map.getCanvas().style.cursor = ""; });
+      new ResizeObserver(() => map.resize()).observe(document.getElementById("maplibre-stage"));
+      finish();
+    });
+  })),
+
+  // 14. Three.js + OrbitControls + GLTFLoader + assets/drone-frame-v2.glb
+  runKind("three", async () => {
+    const THREE = await import("three");
+    const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+    const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+
+    const canvas = document.getElementById("three-canvas");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.01, 200);
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.enableZoom = false;
+    controls.enablePan = false;
+
+    scene.add(new THREE.HemisphereLight(0xffffff, isDark ? 0x22303c : 0x94a3b8, 2.2));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(4, 6, 5);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x2ec4b6, 1.1);
+    rimLight.position.set(-5, 3, -4);
+    scene.add(rimLight);
+
+    const gltf = await new GLTFLoader().loadAsync("assets/drone-frame-v2.glb");
+    const model = gltf.scene;
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    model.position.sub(center);
+    scene.add(model);
+
+    const maxDim = Math.max(size.x, size.y, size.z, 0.1);
+    const dist = maxDim * 1.45;
+    camera.position.set(dist * 0.85, dist * 0.58, dist * 0.95);
+    controls.target.set(0, 0, 0);
+    controls.update();
+
+    function resize() {
+      const w = canvas.clientWidth || 320;
+      const h = canvas.clientHeight || 270;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    resize();
+    new ResizeObserver(resize).observe(canvas);
+
+    renderer.setAnimationLoop(() => {
+      if (document.hidden) return;
+      controls.update();
+      if (!reducedMotion) model.rotation.y += 0.004;
+      renderer.render(scene, camera);
+    });
+    renderer.render(scene, camera);
+  }),
+
+  // 15. <model-viewer> + assets/drone-frame-v2.glb
+  runKind("modelViewer", () => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("model-viewer load timeout")), 25000);
+    customElements.whenDefined("model-viewer").then(() => {
+      const mv = document.getElementById("mv-stage");
+      if (!mv) { clearTimeout(timer); return reject(new Error("element missing")); }
+      if (mv.loaded) { clearTimeout(timer); return resolve(); }
+      mv.addEventListener("load", () => { clearTimeout(timer); resolve(); }, { once: true });
+      mv.addEventListener("error", () => { clearTimeout(timer); reject(new Error("model-viewer error")); }, { once: true });
+    }).catch((e) => { clearTimeout(timer); reject(e); });
+  })),
+
+  // 16. KaTeX
+  runKind("katex", async () => {
+    await waitFor(() => typeof window.renderMathInElement === "function", 10000);
+    const target = document.getElementById("katex-stage");
+    window.renderMathInElement(target, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "\\(", right: "\\)", display: false },
+      ],
+      throwOnError: false,
+    });
+    if (!target.querySelector(".katex")) throw new Error("no .katex rendered");
+  }),
+
+  // 17. highlight.js
+  runKind("highlightjs", async () => {
+    await waitFor(() => typeof window.hljs !== "undefined", 8000);
+    const codeEl = document.getElementById("hljs-code");
+    window.hljs.highlightElement(codeEl);
+    if (!codeEl.classList.contains("hljs")) throw new Error("hljs class missing");
+  }),
+
+  // 18. Media (<video> + <track>)
+  runKind("media", () => new Promise((resolve, reject) => {
+    const video = document.getElementById("flight-video");
+    if (!video) return reject(new Error("video element missing"));
+    const track = video.querySelector("track");
+    if (!track) return reject(new Error("caption track missing"));
+    if (video.readyState >= 1) return resolve();
+    const timer = setTimeout(() => {
+      // If preload metadata is deferred by browser policy, verify asset is reachable
+      fetch("assets/drone-test-flight.webm", { method: "HEAD" })
+        .then((r) => (r.ok ? resolve() : reject(new Error("video HTTP " + r.status))))
+        .catch(reject);
+    }, 6000);
+    video.addEventListener("loadedmetadata", () => { clearTimeout(timer); resolve(); }, { once: true });
+    video.addEventListener("error", () => { clearTimeout(timer); reject(new Error("video error")); }, { once: true });
+  })),
+
+  // 19. Slides (Reveal.js companion link card)
+  runKind("slides", async () => {
+    const link = document.getElementById("slides-link");
+    const img = document.getElementById("slides-thumb");
+    if (!link || !link.getAttribute("href")) throw new Error("slides link missing");
+    if (!img) throw new Error("slides thumbnail missing");
+    if (!img.complete) {
+      await new Promise((res, rej) => {
+        img.addEventListener("load", res, { once: true });
+        img.addEventListener("error", () => rej(new Error("thumbnail failed to load")), { once: true });
+      });
+    }
+    if (img.naturalWidth === 0) throw new Error("thumbnail naturalWidth is 0");
+  }),
+];
+
+await Promise.allSettled(tasks);
+</script>
+</body>
+</html>
