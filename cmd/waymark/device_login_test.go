@@ -207,7 +207,7 @@ func TestCreateAndUpdateRejectInvalidRawHTMLLocally(t *testing.T) {
 			}
 			return cmdCreate(args)
 		}()
-		if err == nil || !strings.Contains(err.Error(), "fragment.html is not a complete self-contained HTML document") {
+		if err == nil || !strings.Contains(err.Error(), "fragment.html is not a complete HTML document") {
 			t.Fatalf("args %v error = %v", args, err)
 		}
 	}

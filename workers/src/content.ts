@@ -1,20 +1,21 @@
 // Content worker entrypoint. Ports the public-origin half of
-// internal/web/server.go: GET /theme.css, GET /p/{id}, GET /, and the
+// internal/web/server.go: GET /theme.css, GET /p/{id}, GET /a/{id}/{name}, GET /, and the
 // discovery document. Deploy with wrangler.content.toml on the content
 // domain — this worker never sees a bearer token or admin cookie, and must
 // stay a distinct origin from the control worker (AGENTS.md invariant:
 // "Published HTML is active content").
 
 import { loadConfig, type BaseWaymarkConfig } from "./config";
-import { errJson, logPath, safeDecodeURIComponent } from "./http";
+import { errJson, faviconRedirect, logPath, safeDecodeURIComponent } from "./http";
 import { handleDiscovery } from "./device-api";
 import { getPage, nowIso } from "./store";
 import { renderThemed } from "./render";
 import { NotFoundError, type BaseEnv } from "./types";
 import { FAVICON_SVG, THEME_CSS } from "./theme.generated";
+import { serveAsset } from "./assets";
 
 function publicRouteAllowed(pathname: string): boolean {
-  return pathname === "/" || pathname === "/theme.css" || pathname === "/favicon.svg" || pathname === "/.well-known/waymark" || pathname.startsWith("/p/");
+  return pathname === "/" || pathname === "/theme.css" || pathname === "/favicon.svg" || pathname === "/favicon.ico" || pathname === "/.well-known/waymark" || pathname.startsWith("/p/") || pathname.startsWith("/a/");
 }
 
 export default {
@@ -71,11 +72,20 @@ async function route(request: Request, env: BaseEnv, config: BaseWaymarkConfig, 
     });
   }
 
+  if (method === "GET" && pathname === "/favicon.ico") {
+    return faviconRedirect();
+  }
+
   if (method === "GET" && pathname.startsWith("/p/")) {
     // safeDecodeURIComponent: malformed percent-encoding (GET /p/%) must fall
     // through to the page lookup and 404, never throw an uncaught URIError.
     const id = safeDecodeURIComponent(pathname.slice("/p/".length));
     return servePage(env, id);
+  }
+
+  const assetMatch = pathname.match(/^\/a\/([^/]+)\/([^/]+)$/);
+  if ((method === "GET" || method === "HEAD") && assetMatch) {
+    return serveAsset(env.DB, request, safeDecodeURIComponent(assetMatch[1]!), safeDecodeURIComponent(assetMatch[2]!));
   }
 
   return new Response("not found", { status: 404 });
@@ -99,6 +109,7 @@ async function servePage(env: BaseEnv, id: string): Promise<Response> {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "frame-ancestors 'none'",
     "X-Frame-Options": "DENY",
+    "X-Robots-Tag": "noindex, nofollow",
   };
   if (page.raw) return new Response(page.html, { headers });
   return new Response(renderThemed(page.title, page.html), { headers });

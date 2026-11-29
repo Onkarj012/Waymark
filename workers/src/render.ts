@@ -148,7 +148,6 @@ export function validateRawDocument(html: string): string | null {
   let sawHead = false;
   let sawViewport = false;
   let sawTitle = false;
-  let sawStyle = false;
   let sawBody = false;
   let inHTML = false;
   let inHead = false;
@@ -223,9 +222,6 @@ export function validateRawDocument(html: string): string | null {
       case "title":
         if (inHead) sawTitle = true;
         break;
-      case "style":
-        if (inHead) sawStyle = true;
-        break;
       case "meta":
         if (inHead && isViewportMeta(parsed.attrs)) sawViewport = true;
         break;
@@ -245,7 +241,6 @@ export function validateRawDocument(html: string): string | null {
   if (!sawHead) return "must contain a <head> element";
   if (!sawViewport) return "must contain a viewport meta tag";
   if (!sawTitle) return "must contain a <title> element";
-  if (!sawStyle) return "must contain a <style> element";
   if (!sawBody) return "must contain a <body> element";
   return null;
 }

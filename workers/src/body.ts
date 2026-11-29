@@ -17,7 +17,18 @@ export class InvalidUTF8Error extends Error {
 }
 
 export async function readBodyText(request: Request, maxBytes = MAX_BODY_BYTES, strictUTF8 = false): Promise<string> {
-  if (!request.body) return "";
+  const merged = await readBodyBytes(request, maxBytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: strictUTF8, ignoreBOM: strictUTF8 }).decode(merged);
+  } catch {
+    throw new InvalidUTF8Error();
+  }
+}
+
+/** Reads the whole body as bytes, throwing BodyTooLargeError past maxBytes
+ * (the http.MaxBytesReader equivalent). */
+export async function readBodyBytes(request: Request, maxBytes = MAX_BODY_BYTES): Promise<Uint8Array> {
+  if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -39,11 +50,7 @@ export async function readBodyText(request: Request, maxBytes = MAX_BODY_BYTES, 
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  try {
-    return new TextDecoder("utf-8", { fatal: strictUTF8, ignoreBOM: strictUTF8 }).decode(merged);
-  } catch {
-    throw new InvalidUTF8Error();
-  }
+  return merged;
 }
 
 /** Parses JSON and rejects any key not in `allowedKeys` — the equivalent of

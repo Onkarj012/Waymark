@@ -14,6 +14,7 @@
 //	waymark get     [--json] <id>
 //	waymark update  [--title T] [--slug s] [--ttl N] [--if-updated-at RFC3339] <id> [<file|->]
 //	waymark delete  <id>
+//	waymark asset   upload [--ttl N] [--name NAME] <file>...
 //	waymark version
 package main
 
@@ -28,10 +29,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/Onkarj012/Waymark/internal/asset"
 	"github.com/Onkarj012/Waymark/internal/render"
 )
 
@@ -67,6 +70,8 @@ func main() {
 		err = cmdUpdate(os.Args[2:])
 	case "delete", "rm":
 		err = cmdDelete(os.Args[2:])
+	case "asset", "assets":
+		err = cmdAsset(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Println("waymark " + version)
 		return
@@ -107,15 +112,31 @@ Commands:
   delete  <id>                                                    delete a page
   version                                                         print version
 
+Assets (images, fonts, data, 3D models, media, scripts a page references):
+  asset upload [--ttl N] [--name NAME] [--json] <file>...          upload; prints public URLs
+  asset list   [--limit N] [--json]                               list assets
+  asset get    [--json] <id>                                      show asset metadata
+  asset delete <id>                                               delete an asset
+
 Auth:
   Normal login prints a browser verification URL and waits for owner approval.
 
 Notes:
-  • The file must be a complete, self-contained HTML document (doctype, html,
-    head with viewport/title/style, and body). It is stored and served verbatim.
+  • A page is one complete HTML document (doctype, html, head with viewport
+    and title, and body), stored and served verbatim. Style and script it any
+    way you like: inline CSS, Tailwind, CDN libraries, WebGL, and so on.
+  • Upload local files with "asset upload" and reference the returned URLs.
+    Each asset is capped at 1.5 MB; each page at 1,000,000 bytes.
+  • Asset types (by extension): `+assetExtensions()+`
   • --ttl N auto-deletes the page after N days (0 = never).
   • Put flags before positional arguments.
 `)
+}
+
+func assetExtensions() string {
+	extensions := asset.Extensions()
+	sort.Strings(extensions)
+	return strings.Join(extensions, " ")
 }
 
 // --- commands --------------------------------------------------------------
@@ -154,7 +175,7 @@ func cmdCreate(args []string) error {
 		return err
 	}
 	if err := render.ValidateRawDocument(body); err != nil {
-		return fmt.Errorf("%s is not a complete self-contained HTML document: %w", file, err)
+		return fmt.Errorf("%s is not a complete HTML document: %w", file, err)
 	}
 	c, err := newClient(server)
 	if err != nil {
@@ -198,7 +219,7 @@ func cmdUpdate(args []string) error {
 			return err
 		}
 		if err := render.ValidateRawDocument(body); err != nil {
-			return fmt.Errorf("%s is not a complete self-contained HTML document: %w", file, err)
+			return fmt.Errorf("%s is not a complete HTML document: %w", file, err)
 		}
 		req["html"] = body
 		req["raw"] = true
@@ -525,13 +546,7 @@ func (c *client) do(method, path string, body, out any) error {
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(data, &e) == nil && e.Error != "" {
-			return fmt.Errorf("server %d: %s", resp.StatusCode, e.Error)
-		}
-		return fmt.Errorf("server %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return apiError(resp.StatusCode, data)
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
@@ -539,6 +554,19 @@ func (c *client) do(method, path string, body, out any) error {
 		}
 	}
 	return nil
+}
+
+func apiError(status int, data []byte) error {
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(data, &e) == nil && e.Error != "" {
+		return fmt.Errorf("server %d: %s", status, e.Error)
+	}
+	if status == http.StatusNotFound {
+		return fmt.Errorf("server %d: not found (the server may predate this command; deploy the updated backend)", status)
+	}
+	return fmt.Errorf("server %d: %s", status, strings.TrimSpace(string(data)))
 }
 
 // --- output ----------------------------------------------------------------

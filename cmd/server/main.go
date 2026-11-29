@@ -89,6 +89,11 @@ func sweepExpired(ctx context.Context, st *store.Store, every time.Duration) {
 		} else if n > 0 {
 			log.Printf("expiry sweep: removed %d page(s)", n)
 		}
+		if n, err := st.DeleteExpiredAssets(time.Now()); err != nil {
+			log.Printf("asset expiry sweep: %v", err)
+		} else if n > 0 {
+			log.Printf("asset expiry sweep: removed %d asset(s)", n)
+		}
 		if n, err := st.DeleteExpiredAuth(time.Now()); err != nil {
 			log.Printf("auth expiry sweep: %v", err)
 		} else if n > 0 {

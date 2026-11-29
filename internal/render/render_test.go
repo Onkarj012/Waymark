@@ -70,6 +70,24 @@ func TestValidateRawDocumentAcceptsCompleteSelfContainedHTML(t *testing.T) {
 	}
 }
 
+// Publishers choose how to style and script a page; the validator only checks
+// document structure.
+func TestValidateRawDocumentAcceptsAnyStylingApproach(t *testing.T) {
+	head := `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title>`
+	for name, doc := range map[string]string{
+		"tailwind cdn":     head + `<script src="https://cdn.tailwindcss.com"></script></head><body class="p-8"><h1 class="text-3xl">Hi</h1></body></html>`,
+		"linked css":       head + `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2/out/water.css"></head><body><p>Hi</p></body></html>`,
+		"three.js module":  head + `<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three/build/three.module.js"}}</script></head><body><canvas></canvas><script type="module">import * as THREE from "three";</script></body></html>`,
+		"style in body":    head + `</head><body><style>p{color:red}</style><p>Hi</p></body></html>`,
+		"unstyled":         head + `</head><body><p>Plain</p></body></html>`,
+		"inline attribute": head + `</head><body style="margin:0"><p>Hi</p></body></html>`,
+	} {
+		if err := ValidateRawDocument(doc); err != nil {
+			t.Errorf("ValidateRawDocument(%s) = %v", name, err)
+		}
+	}
+}
+
 func TestValidateRawDocumentRequiresDocumentStructure(t *testing.T) {
 	full := validRawDocument("<p>Hi</p>")
 	cases := []struct {
@@ -82,9 +100,7 @@ func TestValidateRawDocumentRequiresDocumentStructure(t *testing.T) {
 		{"head", strings.NewReplacer("<head>", "", "</head>\n", "").Replace(full), "<head>"},
 		{"viewport", strings.Replace(full, `<meta name="viewport" content="width=device-width, initial-scale=1">`, "", 1), "viewport"},
 		{"title", strings.Replace(full, "<title>Title</title>", "", 1), "<title>"},
-		{"style", strings.Replace(full, "<style>body { margin: 0; }</style>", "", 1), "<style>"},
 		{"body", strings.NewReplacer("<body>\n", "", "\n</body>", "").Replace(full), "<body>"},
-		{"style in body", `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><title>T</title></head><body><style>x{}</style></body></html>`, "<style>"},
 		{"house theme link", strings.Replace(full, "<style>body { margin: 0; }</style>", `<link rel="stylesheet" href="/theme.css">`, 1), "house theme"},
 		{"relative house theme", strings.Replace(full, "<style>body { margin: 0; }</style>", `<link rel="stylesheet" href="theme.css">`, 1), "house theme"},
 		{"absolute house theme", strings.Replace(full, "<style>body { margin: 0; }</style>", `<link rel="stylesheet" href="https://pages.example/theme.css">`, 1), "house theme"},

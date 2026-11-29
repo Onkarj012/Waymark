@@ -72,6 +72,12 @@ describe("GET /favicon.svg", () => {
     expect(res.headers.get("Content-Type")).toBe("image/svg+xml");
     expect(await res.text()).toBe(FAVICON_SVG);
   });
+
+  it("redirects the browser's automatic /favicon.ico request instead of 421", async () => {
+    const res = await contentWorker.fetch(request(PUBLIC_HOST, "/favicon.ico"), env);
+    expect(res.status).toBe(301);
+    expect(res.headers.get("Location")).toBe("/favicon.svg");
+  });
 });
 
 describe("GET /", () => {

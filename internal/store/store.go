@@ -159,7 +159,19 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   expires_at    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_hash ON admin_sessions(session_hash);
-CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at);`
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS assets (
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  data         BLOB NOT NULL,
+  sha256       TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_assets_created ON assets(created_at);
+CREATE INDEX IF NOT EXISTS idx_assets_expires ON assets(expires_at);`
 	_, err := s.db.Exec(schema)
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
