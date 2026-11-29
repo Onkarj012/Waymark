@@ -1,7 +1,10 @@
 # Waymark
 
-Waymark is a small self-hosted service for publishing clean HTML reports
-and getting back a shareable URL. It includes a Go server, SQLite storage, the
+Waymark is a small self-hosted service for publishing HTML pages and getting
+back a shareable URL. A page can be anything a browser renders: a written
+report, a Tailwind-styled comparison, an ECharts dashboard, a Mermaid diagram,
+a MapLibre map, a Three.js scene, or a Reveal.js deck. Images, data, fonts,
+3D models, and media upload alongside as assets. It includes a Go server, SQLite storage, the
 `waymark` CLI, a built-in report theme, and an agent skill.
 
 ```text
@@ -155,9 +158,25 @@ body { font-family: sans-serif; margin: 2rem; line-height: 1.5; }
 HTML
 ```
 
-The command prints the public URL. The file must be a complete, self-contained
-HTML document; Waymark stores and serves it verbatim. Inspect the local file
+The command prints the public URL. The file must be a complete HTML document
+(doctype, html, head with viewport and title, body); how you style and script
+it is up to you. Waymark stores and serves it verbatim. Inspect the local file
 before publishing.
+
+### 5. Add images, data, and models
+
+Upload local files a page needs, then reference the returned URLs:
+
+```bash
+waymark asset upload --ttl 7 chart.webp sales.parquet scene.glb
+```
+
+Each asset gets its own unguessable URL on the content origin
+(`/a/<id>/<name>`), is capped at 1.5 MB, and is served with CORS and byte-range
+support so `fetch`, WebGL textures, fonts, and video seeking work. The file
+extension decides the served type; see `waymark help` for the supported
+list. Upgrading an existing Workers deployment requires
+`npm run d1:migrate:remote` before deploying.
 
 ## Agent Skill
 
@@ -166,7 +185,7 @@ clone, link it into the skill directory used by your agent:
 
 ```bash
 git clone https://github.com/Onkarj012/Waymark.git
-cd waymark
+cd Waymark
 mkdir -p ~/.agents/skills
 ln -s "$(pwd)/.skills/waymark" ~/.agents/skills/waymark
 ```
@@ -176,15 +195,19 @@ with `~/.codex/skills` or `~/.claude/skills`. The committed
 `.claude/skills/waymark` symlink also makes the skill available to Claude
 Code while working in this repository.
 
-The skill publishes complete HTML documents. Semantic HTML with an embedded
-stylesheet is the contract; there is no body-only themed create path.
+The skill treats the agent as designer and engineer: it sets a quality bar
+(answer first, responsive, accessible, printable, graceful fallbacks) and
+ships pinned, verified recipes for each kind of report in
+[`references/report-kinds.md`](.skills/waymark/references/report-kinds.md).
+There is no body-only themed create path.
 
 ## How It Works
 
 - `cmd/server` runs the HTTP service (Go + SQLite).
 - `cmd/waymark` manages login and pages.
 - `internal/store` persists page HTML and metadata in one SQLite database.
-- `internal/web` serves the authenticated API and public page URLs.
+- `internal/web` serves the authenticated API and public page and asset URLs.
+- `internal/asset` defines which asset file types are accepted.
 - `theme/theme.css` is embedded into the server binary.
 - `workers/` is a from-scratch TypeScript port of the same server onto
   Cloudflare Workers + D1 — same routes, same CLI, same theme.
@@ -205,16 +228,24 @@ waymark list    [--limit N] [--json]
 waymark get     [--json] <id>
 waymark update  [--title T] [--slug s] [--ttl N] <id> [<file|->]
 waymark delete  <id>
+
+waymark asset upload [--ttl N] [--name NAME] [--json] <file>...
+waymark asset list   [--limit N] [--json]
+waymark asset get    [--json] <id>
+waymark asset delete <id>
 ```
 
 Put flags before positional arguments. Use `-` to read page HTML from stdin.
 The file must be a complete HTML document.
 
+Limits: 1,000,000 UTF-8 bytes per page and 1,500,000 bytes per asset.
+
 ## Security Model
 
 - The management API accepts scoped, revocable device tokens on the control
   origin.
-- Public page IDs contain roughly 71 bits of randomness.
+- Public page and asset IDs contain roughly 71 bits of randomness, and
+  public responses are marked `noindex`.
 - Page HTML is trusted publisher content and is not sanitized.
 - Raw pages may execute JavaScript.
 - CLI credentials are stored in `~/.config/waymark/config.json` with

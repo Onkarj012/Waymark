@@ -109,9 +109,10 @@ Files outside `workers/` are not covered by this repository's ignore rules.
 npm run d1:migrate:remote
 ```
 
-This applies `workers/migrations/0001_init.sql`, which creates the `pages`,
-`device_authorizations`, `api_tokens`, `admin_sessions`, and `rate_limits`
-tables (schema notes below). For local development, use
+This applies every file in `workers/migrations/` in order: `0001_init.sql`
+creates the `pages`, `device_authorizations`, `api_tokens`, `admin_sessions`,
+and `rate_limits` tables, and `0002_assets.sql` creates `assets` (schema
+notes below). For local development, use
 `npm run d1:migrate:local` instead and `npx wrangler dev` against the local
 D1 simulator.
 
@@ -283,10 +284,11 @@ HTTP 421.
 
 ## Schema Notes (D1 vs. the Go SQLite store)
 
-`workers/migrations/0001_init.sql` mirrors `internal/store/store.go`'s
-`migrate()` column-for-column and index-for-index: `pages`,
-`device_authorizations`, `api_tokens`, and `admin_sessions` have identical
-names, types, and indexes in both backends. One addition exists only in the
+`workers/migrations/` mirrors `internal/store/store.go`'s `migrate()`
+column-for-column and index-for-index: `pages`, `device_authorizations`,
+`api_tokens`, `admin_sessions`, and `assets` have identical names, types, and
+indexes in both backends. Asset bytes live in a BLOB column; each asset is
+capped at 1,500,000 bytes so a row stays under D1's 2,000,000-byte limit. One addition exists only in the
 Workers schema:
 
 - **`rate_limits`** — the Go server keeps its abuse-rate limiter in an
@@ -332,7 +334,9 @@ npm run deploy:control
 npm run deploy:content
 ```
 
-Back up D1 and both local configs before upgrading. Review new migrations
+Back up D1 and both local configs before upgrading. Run the migration before
+deploying: Workers code that serves assets fails asset requests until
+`0002_assets.sql` is applied (pages keep working). Review new migrations
 before applying them; Wrangler records applied migrations and skips those on
 subsequent runs. Do not rerun `configure` over an existing custom deployment.
 
