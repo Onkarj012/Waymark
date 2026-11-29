@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reveal check</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.2/dist/reveal.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.2/dist/theme/black.css">
+</head>
+<body>
+<div class="reveal"><div class="slides">
+  <section><h1>Q3 Review</h1><p>Revenue +18%</p></section>
+  <section><h2>Why</h2><ul><li class="fragment">Enterprise expansion</li></ul></section>
+</div></div>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@6.0.2/dist/reveal.js"></script>
+<script>
+window.__results = {};
+Reveal.initialize({ hash: true }).then(() => { window.__results.reveal = Reveal.getTotalSlides() === 2 ? "pass" : "FAIL slides " + Reveal.getTotalSlides(); })
+  .catch((e) => { window.__results.reveal = "FAIL " + e; });
+</script>
+</body>
+</html>
