@@ -29,7 +29,14 @@ export const DEVICE_GRANT_LIFETIME_MS = 10 * 60 * 1000;
 export const INITIAL_POLL_INTERVAL = 5;
 
 export function handleDiscovery(controlUrl: string, publicUrl: string): Response {
-  return json(200, { control_url: controlUrl, content_url: publicUrl, device_authorization: true });
+  return json(200, {
+    control_url: controlUrl,
+    content_url: publicUrl,
+    device_authorization: true,
+    assets: true,
+    max_document_bytes: 1_000_000,
+    max_asset_bytes: 1_500_000,
+  });
 }
 
 export function handleAuthCheck(credential: Credential): Response {

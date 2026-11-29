@@ -91,6 +91,13 @@ func TestCreateAndServeRawPage(t *testing.T) {
 	if faviconResp.StatusCode != http.StatusOK || faviconResp.Header.Get("Content-Type") != "image/svg+xml" {
 		t.Fatalf("favicon response = status %d, content type %q", faviconResp.StatusCode, faviconResp.Header.Get("Content-Type"))
 	}
+	for _, host := range []string{"pages.localhost", "control.localhost"} {
+		icoResp := doRequest(t, h, http.MethodGet, host, "/favicon.ico", nil, nil, "")
+		icoResp.Body.Close()
+		if icoResp.StatusCode != http.StatusMovedPermanently || icoResp.Header.Get("Location") != "/favicon.svg" {
+			t.Fatalf("%s /favicon.ico = status %d, location %q", host, icoResp.StatusCode, icoResp.Header.Get("Location"))
+		}
+	}
 	if got := pageResp.Header.Get("Referrer-Policy"); got != "no-referrer" {
 		t.Fatalf("Referrer-Policy = %q", got)
 	}

@@ -73,7 +73,7 @@ describe("validateRawDocument", () => {
     expect(validateRawDocument(validRawDocument("<!-- note --><p>Safe</p>"))).toBeNull();
   });
 
-  it("requires doctype, html, head, viewport, title, style, and body", () => {
+  it("requires doctype, html, head, viewport, title, and body", () => {
     const full = validRawDocument();
     const cases: Array<[string, string, string]> = [
       ["doctype", full.replace("<!DOCTYPE html>", ""), "doctype"],
@@ -81,13 +81,7 @@ describe("validateRawDocument", () => {
       ["head", full.replace("<head>", "").replace("</head>\n", ""), "<head>"],
       ["viewport", full.replace('<meta name="viewport" content="width=device-width, initial-scale=1">', ""), "viewport"],
       ["title", full.replace("<title>Title</title>", ""), "<title>"],
-      ["style", full.replace("<style>body { margin: 0; }</style>", ""), "<style>"],
       ["body", full.replace("<body>\n", "").replace("\n</body>", ""), "<body>"],
-      [
-        "style in body",
-        `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><title>T</title></head><body><style>x{}</style></body></html>`,
-        "<style>",
-      ],
     ];
     for (const [name, html, want] of cases) {
       const err = validateRawDocument(html);

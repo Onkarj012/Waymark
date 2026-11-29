@@ -19,8 +19,8 @@ Clone or update the repository, preserving any local work:
 ```bash
 git clone https://github.com/Onkarj012/Waymark.git
 cd Waymark
-git switch main
-git pull --ff-only origin main
+git fetch origin --tags
+git switch --detach v0.4.0
 ```
 
 If the checkout already exists, inspect `git status --short --branch` first and
@@ -35,18 +35,18 @@ mkdir -p ~/.local/bin
 go build -o ~/.local/bin/waymark ./cmd/waymark
 ```
 
-Ensure `~/.local/bin` is on `PATH`, then install the repository skill by linking
-`.skills/waymark` into the agent's skill directory. Prefer the universal
-location:
+Ensure `~/.local/bin` is on `PATH`, then install the bundled skill for the
+client in use:
 
 ```bash
-mkdir -p ~/.agents/skills
-ln -s "$(pwd)/.skills/waymark" ~/.agents/skills/waymark
+waymark skill install --client claude
+waymark skill install --client codex
 ```
 
-If that path already exists, inspect it first. Update an existing symlink, but
-do not overwrite a real directory. Product-specific alternatives include
-`~/.codex/skills` and `~/.claude/skills`.
+Run only the commands for clients you use. Re-run after a CLI upgrade to
+refresh a managed copy. The installer refuses non-managed directories.
+For a source symlink during development, add `--source "$(pwd)/.skills/waymark"`.
+Use `--client agents` only for a client that reads `~/.agents/skills`.
 
 ## Add A Device To An Existing Instance
 

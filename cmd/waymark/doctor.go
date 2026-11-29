@@ -16,6 +16,7 @@ import (
 
 type doctorCheck struct {
 	Name    string `json:"name"`
+	Code    string `json:"code"`
 	Status  string `json:"status"`
 	Message string `json:"message"`
 }
@@ -26,10 +27,11 @@ type doctorCredential struct {
 }
 
 type doctorReport struct {
-	CLIVersion string            `json:"cli_version"`
-	OK         bool              `json:"ok"`
-	Credential *doctorCredential `json:"credential,omitempty"`
-	Checks     []doctorCheck     `json:"checks"`
+	SchemaVersion int               `json:"schema_version"`
+	CLIVersion    string            `json:"cli_version"`
+	OK            bool              `json:"ok"`
+	Credential    *doctorCredential `json:"credential,omitempty"`
+	Checks        []doctorCheck     `json:"checks"`
 }
 
 func cmdDoctor(args []string) error {
@@ -42,7 +44,7 @@ func cmdDoctor(args []string) error {
 	if fs.NArg() != 0 {
 		return errors.New("doctor does not accept positional arguments; put flags before positional arguments")
 	}
-	report := doctorReport{CLIVersion: version, OK: true, Checks: []doctorCheck{}}
+	report := doctorReport{SchemaVersion: 1, CLIVersion: version, OK: true, Checks: []doctorCheck{}}
 	report.inspectSkills()
 	configured, err := newClient(server)
 	if err != nil {
@@ -89,17 +91,23 @@ func (report *doctorReport) inspectSkills() {
 			report.add("agent-skill", "pass", "An agent skill is linked to a local source directory.")
 			return
 		}
+		markerData, markerErr := os.ReadFile(filepath.Join(destination, managedSkillMarker))
+		var marker managedSkill
+		if markerErr == nil && json.Unmarshal(markerData, &marker) == nil && marker.Format == managedSkillFormat && marker.CLIVersion == version {
+			report.add("agent-skill", "pass", "A managed agent skill matches this CLI version.")
+			return
+		}
 		foundCopy = true
 	}
 	if foundCopy {
 		report.add("agent-skill", "warn", "Installed skill copies may drift from this checkout; inspect them before replacing them with a source link.")
 		return
 	}
-	report.add("agent-skill", "warn", "No installed skill found; run `waymark skill install --source <checkout>/.skills/waymark`.")
+	report.add("agent-skill", "warn", "No skill installed; run `waymark skill install --client codex` (or choose another client).")
 }
 
 func (report *doctorReport) add(name, status, message string) {
-	report.Checks = append(report.Checks, doctorCheck{Name: name, Status: status, Message: message})
+	report.Checks = append(report.Checks, doctorCheck{Name: name, Code: name, Status: status, Message: message})
 	if status == "fail" {
 		report.OK = false
 	}
@@ -119,11 +127,14 @@ func (report *doctorReport) inspect(configured *client, transport *http.Client) 
 		return
 	}
 	report.add("discovery", "pass", "Control and content origins discovered.")
+	if !discovery.Assets || discovery.MaxDocumentBytes < 1_000_000 || discovery.MaxAssetBytes < 1_500_000 {
+		report.add("assets", "warn", "This server does not advertise the v0.4 asset capability and size limits; deploy the updated backend to enable asset uploads.")
+	}
 	if doctorSameOrigin(control, content) {
 		report.add("origins", "fail", "Control and content must use distinct origins.")
 	} else {
 		report.add("origins", "pass", "Control and content use distinct origins.")
-		report.add("site-isolation", "warn", "Distinct origins can still be same-site; use separate registrable domains when site isolation is required.")
+		report.add("site-isolation", "info", "Control and content use distinct origins. They may still be same-site; use separate registrable domains when stronger browser site isolation is required.")
 	}
 	if !doctorSameOrigin(configured.base, control) {
 		report.add("authentication", "fail", "Configured server is not the discovered control origin; credential was not forwarded.")

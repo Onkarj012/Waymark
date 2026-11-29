@@ -102,9 +102,11 @@ func isASCIIAlpha(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// ValidateRawDocument checks that html is a complete, self-contained document:
-// doctype, html, head, viewport meta, title, style, and body are required.
-// House-theme stylesheet links and data-plan-profile attributes are rejected.
+// ValidateRawDocument checks that html is a complete document: doctype, html,
+// head, viewport meta, title, and body are required. How the page is styled or
+// scripted is the publisher's choice: inline <style>, linked stylesheets,
+// Tailwind's CDN script, CSS-in-JS, or none at all. House-theme stylesheet
+// links and data-plan-profile attributes are rejected.
 func ValidateRawDocument(html string) error {
 	var (
 		sawDoctype  bool
@@ -112,7 +114,6 @@ func ValidateRawDocument(html string) error {
 		sawHead     bool
 		sawViewport bool
 		sawTitle    bool
-		sawStyle    bool
 		sawBody     bool
 		inHTML      bool
 		inHead      bool
@@ -199,10 +200,6 @@ func ValidateRawDocument(html string) error {
 			if inHead {
 				sawTitle = true
 			}
-		case "style":
-			if inHead {
-				sawStyle = true
-			}
 		case "meta":
 			if inHead && isViewportMeta(attrs) {
 				sawViewport = true
@@ -230,8 +227,6 @@ func ValidateRawDocument(html string) error {
 		return fmt.Errorf("must contain a viewport meta tag")
 	case !sawTitle:
 		return fmt.Errorf("must contain a <title> element")
-	case !sawStyle:
-		return fmt.Errorf("must contain a <style> element")
 	case !sawBody:
 		return fmt.Errorf("must contain a <body> element")
 	}

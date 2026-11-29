@@ -140,8 +140,8 @@ func TestDeviceDiscoveryTransportFailurePreservesCause(t *testing.T) {
 	if err == nil {
 		t.Fatal("loginWithDevice() returned no error for transport failure")
 	}
-	if !strings.Contains(err.Error(), "device discovery failed") || !strings.Contains(err.Error(), "upgrade the Waymark deployment") {
-		t.Fatalf("transport error missing context: %v", err)
+	if !strings.Contains(err.Error(), "device discovery failed") || strings.Contains(err.Error(), "upgrade the Waymark deployment") {
+		t.Fatalf("transport error has misleading upgrade guidance: %v", err)
 	}
 }
 
@@ -207,7 +207,7 @@ func TestCreateAndUpdateRejectInvalidRawHTMLLocally(t *testing.T) {
 			}
 			return cmdCreate(args)
 		}()
-		if err == nil || !strings.Contains(err.Error(), "fragment.html is not a complete self-contained HTML document") {
+		if err == nil || !strings.Contains(err.Error(), "fragment.html is not a complete HTML document") {
 			t.Fatalf("args %v error = %v", args, err)
 		}
 	}

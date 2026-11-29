@@ -1,8 +1,12 @@
 # Waymark
 
-Waymark is a small self-hosted service for publishing clean HTML reports
-and getting back a shareable URL. It includes a Go server, SQLite storage, the
-`waymark` CLI, a built-in report theme, and an agent skill.
+Waymark is a small self-hosted service for publishing HTML pages and getting
+back a shareable URL. A page can be anything a browser renders: a written
+report, a Tailwind-styled comparison, an ECharts dashboard, a Mermaid diagram,
+a MapLibre map, a Three.js scene, or a Reveal.js deck. Images, data, fonts,
+3D models, and media upload alongside as assets. It includes a Go server,
+SQLite storage, the `waymark` CLI, a legacy report theme, and an embedded agent
+skill.
 
 ```text
 agent -> waymark CLI -> authenticated API -> SQLite
@@ -18,15 +22,6 @@ for reports you intend to share, not for storing secrets.
 > connecting a new device to an existing instance and deploying a new Cloudflare
 > Workers instance from scratch.
 
-## Public Release Roadmap
-
-The [public-release roadmap](docs/plans/public-release-roadmap.md) proposes
-free-domain onboarding, portable publishing, release binaries, diagnostics,
-and a tested support policy. This branch implements source download (`pull`),
-read-only diagnostics (`doctor`), local skill installation, safer CLI arguments,
-and fork-safe free-host configuration. Managed publishing, revisions, guided
-deployment, and release binaries remain planned.
-
 ## Quick Start
 
 ### 1. Install the CLI
@@ -34,7 +29,7 @@ deployment, and release binaries remain planned.
 Install with the latest patch release of Go 1.25 or newer:
 
 ```bash
-go install github.com/Onkarj012/Waymark/cmd/waymark@latest
+go install github.com/Onkarj012/Waymark/cmd/waymark@v0.4.0
 ```
 
 Make sure `$(go env GOPATH)/bin` is on `PATH`, then confirm the install:
@@ -42,6 +37,21 @@ Make sure `$(go env GOPATH)/bin` is on `PATH`, then confirm the install:
 ```bash
 waymark version
 ```
+
+Release archives are available on the
+[GitHub releases page](https://github.com/Onkarj012/Waymark/releases).
+Each contains the CLI, license, README, and skill. After downloading an archive
+and `SHA256SUMS`, verify before extracting:
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+gh attestation verify waymark_0.4.0_linux_amd64.tar.gz -R Onkarj012/Waymark
+```
+
+Choose the filename for your platform. Windows archives are built, not
+natively tested. See [the changelog](CHANGELOG.md) for upgrade order and
+verification limits. The v0.4.0 downloads become available after the owner tags
+and publishes the release.
 
 ### 2. Connect to an existing instance
 
@@ -71,7 +81,7 @@ Workers:
 
 ```bash
 cd workers
-npm install
+npm ci
 npx wrangler login
 npx wrangler d1 create waymark
 npm run configure -- --subdomain YOUR_ACCOUNT_SUBDOMAIN --database-id YOUR_D1_DATABASE_ID
@@ -87,18 +97,18 @@ The configure command writes ignored local configs using two distinct free
 Custom domains are optional. Keep the two origins distinct because published
 HTML is active content, even though the Workers share a database.
 
-After both Workers report healthy, connect exactly as you would to an
-existing instance:
+After both Workers report healthy, replace `YOUR_ACCOUNT_SUBDOMAIN` with the
+label you passed to configure and connect:
 
 ```bash
-waymark login --server https://pages.example.com
+waymark login --server https://waymark-content.YOUR_ACCOUNT_SUBDOMAIN.workers.dev
 waymark status
 ```
 
 See [the complete Cloudflare Workers guide](docs/self-hosting/cloudflare-workers.md)
 for agent-friendly deployment steps, the D1 schema, backups, custom domains,
 upgrades, and production notes. The Go server also still runs as a plain
-container via the `Dockerfile` for anyone self-hosting outside Cloudflare.
+container. See the [Docker and TLS guide](docs/self-hosting/docker.md).
 
 ### Download source from another device
 
@@ -120,12 +130,6 @@ Pull is read-only and does not provide automatic sync or page history.
 New HTML writes are limited to 1,000,000 UTF-8 bytes, with titles and slugs
 limited to 1,024 bytes each. Existing larger pages remain downloadable and
 metadata-updatable; replacing their HTML must satisfy the new limit.
-
-Install this checkout's agent skill without copying or overwriting directories:
-
-```bash
-waymark skill install --source "$(pwd)/.skills/waymark" --client agents
-```
 
 ### 4. Publish
 
@@ -155,36 +159,64 @@ body { font-family: sans-serif; margin: 2rem; line-height: 1.5; }
 HTML
 ```
 
-The command prints the public URL. The file must be a complete, self-contained
-HTML document; Waymark stores and serves it verbatim. Inspect the local file
+The command prints the public URL. The file must be a complete HTML document
+(doctype, html, head with viewport and title, body); how you style and script
+it is up to you. Waymark stores and serves it verbatim. Inspect the local file
 before publishing.
+
+### 5. Add images, data, and models
+
+Upload local files a page needs, then reference the returned URLs:
+
+```bash
+waymark asset upload --ttl 7 chart.webp sales.parquet scene.glb
+```
+
+Each asset gets its own unguessable URL on the content origin
+(`/a/<id>/<name>`), is capped at 1.5 MB, and is served with CORS and byte-range
+support so `fetch`, WebGL textures, fonts, and video seeking work. The file
+extension decides the served type; see `waymark help` for the supported
+list. Upgrading an existing Workers deployment requires
+`npm run d1:migrate:remote` before deploying.
 
 ## Agent Skill
 
-The source skill is [`.skills/waymark`](.skills/waymark). From a
-clone, link it into the skill directory used by your agent:
+The CLI includes the skill from [`.skills/waymark`](.skills/waymark). Install a
+managed copy for each client you use, without a repository clone:
 
 ```bash
-git clone https://github.com/Onkarj012/Waymark.git
-cd waymark
-mkdir -p ~/.agents/skills
-ln -s "$(pwd)/.skills/waymark" ~/.agents/skills/waymark
+waymark skill install --client claude
+waymark skill install --client codex
 ```
 
-For a product-specific location, replace `~/.agents/skills` in both commands
-with `~/.codex/skills` or `~/.claude/skills`. The committed
-`.claude/skills/waymark` symlink also makes the skill available to Claude
-Code while working in this repository.
+Re-run after upgrading the CLI to refresh the managed copy. The installer
+refuses to overwrite a directory it does not manage. `--client agents` targets
+`~/.agents/skills` for clients that read that location. Codex uses
+`$CODEX_HOME/skills` when set, otherwise `~/.codex/skills`.
 
-The skill publishes complete HTML documents. Semantic HTML with an embedded
-stylesheet is the contract; there is no body-only themed create path.
+For development, link the source instead:
+
+```bash
+waymark skill install --client claude --source "$(pwd)/.skills/waymark"
+```
+
+The committed `.claude/skills/waymark` symlink loads the source in this repo.
+Client discovery in a fresh Claude Code or Codex session still needs a native
+client check before release.
+
+The skill treats the agent as designer and engineer: it sets a quality bar
+(answer first, responsive, accessible, printable, graceful fallbacks) and
+ships pinned, verified recipes for each kind of report in
+[`references/report-kinds.md`](.skills/waymark/references/report-kinds.md).
+There is no body-only themed create path.
 
 ## How It Works
 
 - `cmd/server` runs the HTTP service (Go + SQLite).
 - `cmd/waymark` manages login and pages.
 - `internal/store` persists page HTML and metadata in one SQLite database.
-- `internal/web` serves the authenticated API and public page URLs.
+- `internal/web` serves the authenticated API and public page and asset URLs.
+- `internal/asset` defines which asset file types are accepted.
 - `theme/theme.css` is embedded into the server binary.
 - `workers/` is a from-scratch TypeScript port of the same server onto
   Cloudflare Workers + D1 — same routes, same CLI, same theme.
@@ -196,25 +228,51 @@ still wrap stored body HTML with the house theme.
 ## CLI
 
 ```text
-waymark login   [--server URL] [--device-name NAME] [--read-only]
-waymark logout
-waymark status
+waymark — publish HTML pages to Waymark
 
-waymark create  --title "Title" [--slug s] [--ttl N] <file|->
-waymark list    [--limit N] [--json]
-waymark get     [--json] <id>
-waymark update  [--title T] [--slug s] [--ttl N] <id> [<file|->]
-waymark delete  <id>
+Setup:
+  login   [--server URL] [--device-name NAME] [--read-only]
+  logout                            revoke device token and forget credentials
+  status                            verify authentication and show token metadata
+  doctor  [--server URL] [--json]     diagnose authentication and origin isolation
+  skill install [--source DIR] [--client agents|codex|claude]      install the agent skill
+
+Commands:
+  create  --title "Title" [--slug s] [--ttl N|--permanent] [--json] <file|-> publish a page
+  list    [--limit N] [--json]                                    list pages
+  get     [--json] <id>                                           show page metadata
+  pull    --output FILE [--legacy-fragment] <id>                   download stored source safely
+  update  [--title T] [--slug s] [--ttl N] [--if-updated-at RFC3339] [--json] <id> [<file>]  replace a page
+  delete  <id>                                                    delete a page
+  version                                                         print version
+
+Assets (images, fonts, data, 3D models, media, scripts a page references):
+  asset upload [--ttl N] [--name NAME] [--json] <file>...          upload; prints public URLs
+  asset list   [--limit N] [--json]                               list assets
+  asset get    [--json] <id>                                      show asset metadata
+  asset delete <id>                                               delete an asset
 ```
 
 Put flags before positional arguments. Use `-` to read page HTML from stdin.
 The file must be a complete HTML document.
 
+Limits: 1,000,000 UTF-8 bytes per page and 1,500,000 bytes per asset.
+
+## CI credentials
+
+Approve a dedicated device with `waymark login` and a clear CI label. Store
+its device token in your CI secret store as `WAYMARK_TOKEN`, and set
+`WAYMARK_URL` to the control origin. The environment token overrides a saved
+login. Use `--read-only` when the job only reads, revoke the device after use,
+and renew before expiry. Never put the admin passcode in CI or echo the token.
+See the [environment reference](docs/self-hosting/ENV.md#waymark-cli-cmdwaymark).
+
 ## Security Model
 
 - The management API accepts scoped, revocable device tokens on the control
   origin.
-- Public page IDs contain roughly 71 bits of randomness.
+- Public page and asset IDs contain roughly 71 bits of randomness, and
+  public responses are marked `noindex`.
 - Page HTML is trusted publisher content and is not sanitized.
 - Raw pages may execute JavaScript.
 - CLI credentials are stored in `~/.config/waymark/config.json` with

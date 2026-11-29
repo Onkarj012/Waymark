@@ -6,7 +6,7 @@
 // content and must never share an origin with admin sessions/credentials).
 
 import { loadControlConfig, type WaymarkConfig } from "./config";
-import { errJson, logPath, safeDecodeURIComponent } from "./http";
+import { errJson, faviconRedirect, logPath, safeDecodeURIComponent } from "./http";
 import { authenticate, hasScope } from "./auth";
 import {
   handleAuthCheck,
@@ -29,6 +29,7 @@ import {
   requireAdmin,
   type AdminCtx,
 } from "./admin";
+import { handleCreateAsset, handleDeleteAsset, handleGetAssetMeta, handleListAssets } from "./assets";
 import { runCleanup } from "./cleanup";
 import { nowIso } from "./store";
 import { FAVICON_SVG } from "./theme.generated";
@@ -38,6 +39,7 @@ function controlRouteAllowed(pathname: string): boolean {
   return (
     pathname === "/.well-known/waymark" ||
     pathname === "/favicon.svg" ||
+    pathname === "/favicon.ico" ||
     pathname.startsWith("/api/") ||
     pathname === "/activate" ||
     pathname.startsWith("/admin/")
@@ -72,6 +74,7 @@ export default {
   async scheduled(_event: ScheduledEvent, env: ControlEnv): Promise<void> {
     const result = await runCleanup(env.DB);
     if (result.pagesDeleted > 0) console.log(`expiry sweep: removed ${result.pagesDeleted} page(s)`);
+    if (result.assetsDeleted > 0) console.log(`asset expiry sweep: removed ${result.assetsDeleted} asset(s)`);
     if (result.authRowsDeleted > 0) console.log(`auth expiry sweep: removed ${result.authRowsDeleted} record(s)`);
     if (result.rateLimitRowsDeleted > 0) {
       console.log(`rate-limit sweep: removed ${result.rateLimitRowsDeleted} bucket(s)`);
@@ -137,6 +140,9 @@ async function route(
       headers: { ...controlSecurityHeaders(), "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" },
     });
   }
+  if (method === "GET" && pathname === "/favicon.ico") {
+    return faviconRedirect(controlSecurityHeaders());
+  }
 
   // --- authenticated JSON API ---
   if (pathname === "/api/auth" && method === "GET") {
@@ -175,6 +181,28 @@ async function route(
     const credential = await requireScope(env, request, "pages:write");
     if (credential instanceof Response) return credential;
     return handleDelete(env.DB, safeDecodeURIComponent(pageIdMatch[1]!));
+  }
+
+  if (pathname === "/api/assets" && method === "POST") {
+    const credential = await requireScope(env, request, "pages:write");
+    if (credential instanceof Response) return credential;
+    return handleCreateAsset(env.DB, config.publicUrl, request);
+  }
+  if (pathname === "/api/assets" && method === "GET") {
+    const credential = await requireScope(env, request, "pages:read");
+    if (credential instanceof Response) return credential;
+    return handleListAssets(env.DB, config.publicUrl, request);
+  }
+  const assetIdMatch = pathname.match(/^\/api\/assets\/([^/]+)$/);
+  if (assetIdMatch && method === "GET") {
+    const credential = await requireScope(env, request, "pages:read");
+    if (credential instanceof Response) return credential;
+    return handleGetAssetMeta(env.DB, config.publicUrl, safeDecodeURIComponent(assetIdMatch[1]!));
+  }
+  if (assetIdMatch && method === "DELETE") {
+    const credential = await requireScope(env, request, "pages:write");
+    if (credential instanceof Response) return credential;
+    return handleDeleteAsset(env.DB, safeDecodeURIComponent(assetIdMatch[1]!));
   }
 
   if (pathname === "/api/auth/device/code" && method === "POST") {

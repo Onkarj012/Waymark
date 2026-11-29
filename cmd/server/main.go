@@ -4,6 +4,7 @@
 //
 //	WAYMARK_ADMIN_PASSCODE owner secret for browser approval
 //	WAYMARK_TOKEN_TTL_DAYS  (default 90, range 1..365)
+//	WAYMARK_TRUST_FORWARDED_IP trust X-Real-IP for rate-limit keying only when "true"
 //	DB_PATH                  SQLite file path        (default ./waymark.db)
 //	PORT                     listen port             (default 8080)
 //	PUBLIC_BASE_URL          content origin, e.g. https://pages.example.com
@@ -50,7 +51,7 @@ func main() {
 		PublicBaseURL:    os.Getenv("PUBLIC_BASE_URL"),
 		ControlBaseURL:   os.Getenv("CONTROL_BASE_URL"),
 		TokenTTLDays:     tokenTTLDays,
-		TrustForwardedIP: os.Getenv("RAILWAY_ENVIRONMENT_ID") != "",
+		TrustForwardedIP: trustForwardedIPFromEnv(),
 	})
 	if err != nil {
 		log.Fatalf("configure server: %v", err)
@@ -81,6 +82,10 @@ func main() {
 	}
 }
 
+func trustForwardedIPFromEnv() bool {
+	return os.Getenv("WAYMARK_TRUST_FORWARDED_IP") == "true"
+}
+
 // sweepExpired periodically deletes expired pages until the context is cancelled.
 func sweepExpired(ctx context.Context, st *store.Store, every time.Duration) {
 	sweep := func() {
@@ -88,6 +93,11 @@ func sweepExpired(ctx context.Context, st *store.Store, every time.Duration) {
 			log.Printf("expiry sweep: %v", err)
 		} else if n > 0 {
 			log.Printf("expiry sweep: removed %d page(s)", n)
+		}
+		if n, err := st.DeleteExpiredAssets(time.Now()); err != nil {
+			log.Printf("asset expiry sweep: %v", err)
+		} else if n > 0 {
+			log.Printf("asset expiry sweep: removed %d asset(s)", n)
 		}
 		if n, err := st.DeleteExpiredAuth(time.Now()); err != nil {
 			log.Printf("auth expiry sweep: %v", err)

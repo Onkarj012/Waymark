@@ -93,7 +93,9 @@ func NewConfigured(st *store.Store, cfg Config) (*Server, error) {
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /theme.css", s.handleThemeCSS)
 	mux.HandleFunc("GET /favicon.svg", s.handleFavicon)
+	mux.HandleFunc("GET /favicon.ico", s.handleFaviconICO)
 	mux.HandleFunc("GET /p/{id}", s.handleServePage)
+	mux.HandleFunc("GET /a/{id}/{name}", s.handleServeAsset)
 	mux.HandleFunc("GET /{$}", s.handleIndex)
 	mux.HandleFunc("GET /.well-known/waymark", s.handleDiscovery)
 
@@ -105,6 +107,10 @@ func NewConfigured(st *store.Store, cfg Config) (*Server, error) {
 	mux.HandleFunc("GET /api/pages/{id}/source", s.auth("pages:read", s.handleGetSource))
 	mux.HandleFunc("PUT /api/pages/{id}", s.auth("pages:write", s.handleUpdate))
 	mux.HandleFunc("DELETE /api/pages/{id}", s.auth("pages:write", s.handleDelete))
+	mux.HandleFunc("POST /api/assets", s.auth("pages:write", s.handleCreateAsset))
+	mux.HandleFunc("GET /api/assets", s.auth("pages:read", s.handleListAssets))
+	mux.HandleFunc("GET /api/assets/{id}", s.auth("pages:read", s.handleGetAssetMeta))
+	mux.HandleFunc("DELETE /api/assets/{id}", s.auth("pages:write", s.handleDeleteAsset))
 
 	mux.HandleFunc("POST /api/auth/device/code", s.handleDeviceCode)
 	mux.HandleFunc("POST /api/auth/device/token", s.handleDeviceToken)
@@ -168,6 +174,13 @@ func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, theme.FaviconSVG)
 }
 
+// handleFaviconICO answers the browser's automatic /favicon.ico request for
+// pages that declare no icon, so it never shows up as a 421 console error.
+func (s *Server) handleFaviconICO(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	http.Redirect(w, r, "/favicon.svg", http.StatusMovedPermanently)
+}
+
 func (s *Server) handleServePage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	p, err := s.store.Get(id)
@@ -189,6 +202,7 @@ func (s *Server) handleServePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	if p.Raw {
 		io.WriteString(w, p.HTML)
 		return
@@ -500,12 +514,16 @@ func (s *Server) routeAllowed(r *http.Request) bool {
 	}
 	host := strings.ToLower(r.Host)
 	if host == strings.ToLower(s.publicHost) {
-		return r.URL.Path == "/" || r.URL.Path == "/theme.css" || r.URL.Path == "/favicon.svg" || r.URL.Path == "/.well-known/waymark" || strings.HasPrefix(r.URL.Path, "/p/")
+		return r.URL.Path == "/" || r.URL.Path == "/theme.css" || isFavicon(r.URL.Path) || r.URL.Path == "/.well-known/waymark" || strings.HasPrefix(r.URL.Path, "/p/") || strings.HasPrefix(r.URL.Path, "/a/")
 	}
 	if host == strings.ToLower(s.controlHost) {
-		return r.URL.Path == "/favicon.svg" || r.URL.Path == "/.well-known/waymark" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/activate" || strings.HasPrefix(r.URL.Path, "/admin/")
+		return isFavicon(r.URL.Path) || r.URL.Path == "/.well-known/waymark" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/activate" || strings.HasPrefix(r.URL.Path, "/admin/")
 	}
 	return false
+}
+
+func isFavicon(path string) bool {
+	return path == "/favicon.svg" || path == "/favicon.ico"
 }
 
 func parseConfiguredOrigin(value string) (string, string, bool, error) {
@@ -552,6 +570,12 @@ func logPath(path string) string {
 	}
 	if strings.HasPrefix(path, "/api/pages/") {
 		return "/api/pages/[redacted]"
+	}
+	if strings.HasPrefix(path, "/a/") {
+		return "/a/[redacted]"
+	}
+	if strings.HasPrefix(path, "/api/assets/") {
+		return "/api/assets/[redacted]"
 	}
 	return path
 }

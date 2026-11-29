@@ -47,14 +47,18 @@ describe("fork-safe configuration", () => {
     expect(existsSync(join(directory, "wrangler.content.toml"))).toBe(false);
   });
 
-  it("creates distinct free origins without owner identifiers or custom routes", () => {
+  it("creates only the expected example-account hosts without placeholders or routes", () => {
     const directory = outputDirectory();
     expect(configure(directory).status).toBe(0);
+    const expectedHosts = new Set([
+      "https://waymark-control.example-account.workers.dev",
+      "https://waymark-content.example-account.workers.dev",
+    ]);
     for (const role of ["control", "content"]) {
       const config = readFileSync(join(directory, `wrangler.${role}.toml`), "utf8");
-      expect(config).toContain("https://waymark-control.example-account.workers.dev");
-      expect(config).toContain("https://waymark-content.example-account.workers.dev");
-      expect(config).not.toMatch(/leo4\.dev|leoeccentric|__D1_|\[\[routes\]\]|WAYMARK_LEGACY_HOSTS/);
+      const hosts = [...config.matchAll(/https:\/\/[^\s"']+/g)].map(([host]) => host);
+      expect(new Set(hosts)).toEqual(expectedHosts);
+      expect(config).not.toMatch(/__[A-Z][A-Z0-9_]*__|\[\[routes\]\]|custom_domain\s*=|WAYMARK_LEGACY_HOSTS/);
     }
   });
 

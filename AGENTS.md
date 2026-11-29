@@ -15,32 +15,41 @@ complete.
 
 ## What this is
 
-**Waymark** is a small self-hosted service for publishing clean, shareable
-HTML pages — sponsor analyses, deal breakdowns, data tables, reports — and
-getting back a public link. It's designed to be driven by an AI agent through
-the `waymark` CLI.
+**Waymark** is a small self-hosted service for publishing shareable HTML
+pages and getting back a public link. A page can be anything a browser can
+render: a written report, a data dashboard, a Tailwind-styled comparison, a
+Mermaid diagram, a map, a Three.js scene, a slide deck. It's designed to be
+driven by an AI agent through the `waymark` CLI, and it deliberately does not
+constrain how capable models style or build pages.
 
 Pieces:
-- a **Go HTTP server** (scoped-token JSON API + public page views),
-- **SQLite** storage with the page HTML stored inline (one file, no blob store),
+- a **Go HTTP server** (scoped-token JSON API + public page and asset views),
+- **SQLite** storage with page HTML and asset bytes stored inline (one file,
+  no blob store),
 - a **`waymark` CLI** the agent calls,
 - a **house theme** (`theme/theme.css`) still used for legacy themed reads and
   `theme/demo.html`,
-- an **agent skill** that teaches agents when and how to publish.
+- an **agent skill** that teaches agents when and how to publish, with
+  recipes for each kind of report.
 
 ## Data flow
 
 ```
 owner browser ──▶ control origin /activate ──▶ scoped device token
                                                      │
+agent uploads local files ──▶ waymark asset upload ──▶ control origin /api/assets ──▶ server
 agent writes complete HTML ──▶ waymark create ──▶ control origin /api/pages ──▶ server
                                                                            │
-                                                       SQLite (HTML inline) │
-browser ◀── content origin /p/{id} (public) ◀── raw document served verbatim ┘
+                                                SQLite (HTML + asset bytes) │
+browser ◀── content origin /p/{id} and /a/{id}/{name} (public) ◀── served verbatim ┘
 ```
 
 **New pages are raw only.** Create requires explicit `raw:true` and a complete
-self-contained HTML document. A **legacy themed** page stores only body content;
+HTML document (doctype, html, head with viewport and title, body). Styling and
+scripting are the publisher's choice: inline CSS, Tailwind's browser build,
+linked stylesheets, CDN libraries, WebGL. **Assets** are immutable files a
+page references (images, fonts, data, 3D models, media, scripts), each with its
+own unguessable ID, served at `/a/{id}/{name}` on the content origin. A **legacy themed** page stores only body content;
 the server still wraps it (`Hosted` in `internal/render`) inside
 `<main class="page">` and links `/theme.css`. Replacing a legacy themed page's
 HTML converts it atomically to raw.
@@ -51,15 +60,20 @@ HTML converts it atomically to raw.
 |---|---|
 | `cmd/server/main.go` | server entrypoint: config, expiry sweeper, graceful shutdown |
 | `cmd/waymark/main.go` | CLI commands (`create`/`list`/`get`/`update`/`delete`/`login`/…) |
+| `cmd/waymark/asset.go` | `waymark asset upload/list/get/delete` |
 | `cmd/waymark/config.go` | CLI token storage and server/token resolution |
+| `internal/asset/asset.go` | asset contract: name rules, extension → Content-Type table, size limit |
 | `internal/render/render.go` | raw complete-document validator and legacy hosted wrapper |
 | `internal/store/store.go` | SQLite persistence; `Page`/`Meta` models; CRUD + expiry sweep |
+| `internal/store/assets.go` | asset persistence (bytes inline as BLOB) + expiry sweep |
 | `internal/web/server.go` | host gating, scoped auth, legacy themed rendering, JSON handlers |
+| `internal/web/assets.go` | asset API handlers and public serving (ranges, CORS, sandbox CSP) |
 | `internal/web/id.go` | unguessable base62 page IDs (crypto/rand) |
 | `theme/theme.css` | **the** house stylesheet (source of truth) |
 | `theme/theme.go` | `//go:embed theme.css` → `theme.CSS` |
 | `theme/demo.html` | standalone design preview linked to the source CSS |
 | `.skills/waymark/SKILL.md` | how the agent uses the tool (source of truth) |
+| `.skills/waymark/references/report-kinds.md` | pinned, verified recipes per report kind (charts, maps, 3D, slides, …) |
 | `.claude/skills/waymark` | symlink → `../../.skills/waymark` so Claude Code loads the skill in-repo |
 | `Dockerfile` | container build (self-host anywhere that runs a container) |
 | `workers/` | Cloudflare Workers + D1 port of the server (TypeScript); a from-scratch, drop-in replacement the `waymark` CLI also talks to unchanged — see `workers/` and [`docs/self-hosting/cloudflare-workers.md`](docs/self-hosting/cloudflare-workers.md) |
@@ -115,8 +129,8 @@ Inspect the local complete HTML file before publishing. There is no offline
 `preview` command and no `--raw` flag; create always publishes a raw document.
 
 Tests cover CLI credential handling, storage lifecycle and permissions, API
-authentication, raw-document validation, public framing headers, and page-path
-log redaction. Add focused regression tests alongside behavior changes.
+authentication, raw-document validation, asset upload/serving/ranges/expiry,
+public framing and noindex headers, and page/asset-path log redaction. Add focused regression tests alongside behavior changes.
 
 ## Conventions & invariants — read before changing things
 
@@ -129,19 +143,33 @@ log redaction. Add focused regression tests alongside behavior changes.
   that version (`golang:1.25-alpine`). If a dependency bumps it, bump the image
   too.
 - **New writes are raw-only.** Create requires `raw:true` and a complete
-  document (doctype, html, head, viewport meta, title, style, body). House-theme
+  document (doctype, html, head, viewport meta, title, body). House-theme
   links and `data-plan-profile` are rejected. `raw:false` is never accepted.
   Legacy themed pages remain readable and metadata-updatable; replacing their
   HTML converts them to raw. `/theme.css` stays for those legacy reads.
+- **Do not constrain how pages are built.** The validator checks document
+  structure only. Never require a particular stylesheet, framework, or markup
+  vocabulary; capable models should be free to use Tailwind, CDN libraries,
+  WebGL, and anything else a browser runs. Put guidance in the skill, not in
+  validation.
+- **Assets are immutable and type-allowlisted.** The file extension decides the
+  served Content-Type (`internal/asset/asset.go`; mirrored byte-for-byte in
+  `workers/src/assets.ts`). HTML is deliberately not an asset type, so pages go
+  through the document validator. Each asset is capped at 1,500,000 bytes to fit
+  D1's 2,000,000-byte row limit. Asset responses carry
+  `Access-Control-Allow-Origin: *`, `nosniff`, and a `sandbox` CSP so a
+  directly opened SVG cannot run script. Assets are not tied to pages.
+- **Public responses are `noindex`.** Pages and assets send
+  `X-Robots-Tag: noindex, nofollow` so a leaked link is not search-indexed.
 - **The theme lives in exactly one place: `theme/theme.css`.** It's embedded into
   the binary and served at `/theme.css`. `theme/demo.html` links the source file
   directly, so visual previews cannot drift from the embedded stylesheet.
-- **Page IDs are public and unguessable** (12 base62 chars, crypto/rand). The
-  scoped credential protects the *API*, not viewing — anyone with a link can
-  view a page.
+- **Page and asset IDs are public and unguessable** (12 base62 chars,
+  crypto/rand). The scoped credential protects the *API*, not viewing — anyone
+  with a link can view a page or asset.
 - **Auth uses scoped device tokens.** The control origin hosts APIs, owner
-  sessions, approval, and revocation; the content origin hosts `/p/{id}` and
-  `/theme.css`. Both origins and the admin passcode are required at startup.
+  sessions, approval, and revocation; the content origin hosts `/p/{id}`,
+  `/a/{id}/{name}`, and `/theme.css`. Both origins and the admin passcode are required at startup.
 - **CLI credentials** are saved by device login to
   `~/.config/waymark/config.json` (mode `0600`). The server URL resolves
   by **flag → env → config**; tokens resolve by **environment token → saved
@@ -161,6 +189,12 @@ log redaction. Add focused regression tests alongside behavior changes.
   requires. Return JSON via `s.writeJSON` / `s.writeErr`.
 - **Add a CLI command** → add a `case` in the `main()` switch, a `cmdX` function,
   and a line in `usage()` (`cmd/waymark/main.go`).
+- **Add an asset type** → add the extension to both `internal/asset/asset.go`
+  and `workers/src/assets.ts`, extend both tests, and list it in the skill's
+  Assets section. Never add `html`/`htm`.
+- **Keep the Go server and Workers in step** → any API, header, limit, or
+  validation change lands in both, with matching error strings and tests.
+  D1 schema changes are new numbered files in `workers/migrations/`.
 - **Add a stored field** → update the schema in `migrate()` and the `Page`/`Meta`
   structs + `Create`/`Get`/`Save`/`List` in `internal/store/store.go`, then the
   API request/response structs in `internal/web/server.go`, then the CLI.
@@ -169,6 +203,8 @@ log redaction. Add focused regression tests alongside behavior changes.
 
 - Don't commit secrets. `.env` and the SQLite files (`*.db`, `-wal`, `-shm`) are
   gitignored; the CLI's `config.json` lives outside the repo.
+- Upgrading a Workers deployment that predates assets needs
+  `npm run d1:migrate:remote` (applies `0002_assets.sql`) before deploying.
 - SQLite uses WAL mode. Back up the complete database state during a write
   pause instead of copying only the main `.db` file.
 

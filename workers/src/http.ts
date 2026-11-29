@@ -76,5 +76,16 @@ export class Router {
 export function logPath(pathname: string): string {
   if (pathname.startsWith("/p/")) return "/p/[redacted]";
   if (pathname.startsWith("/api/pages/")) return "/api/pages/[redacted]";
+  if (pathname.startsWith("/a/")) return "/a/[redacted]";
+  if (pathname.startsWith("/api/assets/")) return "/api/assets/[redacted]";
   return pathname;
+}
+
+// faviconRedirect answers the browser's automatic /favicon.ico request for
+// pages that declare no icon, matching the Go server's 301 to /favicon.svg.
+export function faviconRedirect(headers: HeadersInit = {}): Response {
+  return new Response(null, {
+    status: 301,
+    headers: { ...Object.fromEntries(new Headers(headers)), Location: "/favicon.svg", "Cache-Control": "public, max-age=86400" },
+  });
 }
