@@ -47,6 +47,9 @@ npm ci
 npx wrangler login
 ```
 
+New Cloudflare accounts may need to register a `workers.dev` subdomain in
+**Workers & Pages** before running configure.
+
 The owner completes Cloudflare's browser login. In **Workers & Pages**, check
 or choose the account's `workers.dev` subdomain. If it is
 `my-account.workers.dev`, the label used below is `my-account`, not an account

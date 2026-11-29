@@ -11,7 +11,7 @@ impact, and any suggested mitigation.
 
 ## Supported Versions
 
-Until the first tagged release, only the latest commit on `main` is supported.
+Only the latest `v0.4.x` release is supported. There is no response-time SLA.
 
 ## Content Trust Model
 
@@ -62,9 +62,8 @@ for the free hostname model, quota limits, and Cloudflare's production guidance.
   database bindings with free setup defaults. Ignore rules do not erase Git
   history. Database IDs are deployment metadata, not API credentials.
 - Do not bake `.env`, databases, credentials, or local build output into images.
-- The Go server trusts forwarded client IP metadata only when its Railway
-  environment ID is present; otherwise it keys abuse limits from the raw
-  network peer. The Cloudflare Workers port (`workers/`) uses Cloudflare's
-  edge-verified `CF-Connecting-IP` by default, and only honors an additional
-  `X-Real-IP` override when `WAYMARK_TRUST_FORWARDED_IP` is explicitly set
-  (for a proxy in front of Cloudflare).
+- The Go server honors `X-Real-IP` only when `WAYMARK_TRUST_FORWARDED_IP`
+  is the literal `true`. Enable it only behind a trusted proxy that overwrites
+  that header and prevents direct access. Otherwise rate limits use the raw
+  network peer. Workers use Cloudflare's edge-verified `CF-Connecting-IP` by
+  default, with the same explicit opt-in for an `X-Real-IP` override.

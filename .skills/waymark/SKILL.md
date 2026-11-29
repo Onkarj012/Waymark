@@ -93,6 +93,48 @@ waymark asset upload --ttl 7 --json hero.webp scene.glb sales.parquet
 
 Images that are only a few KB can stay inline as `data:` URIs.
 
+## Two-pass publishing
+
+When a page needs local assets, finish the asset URLs before creating the page:
+
+1. Get approval covering the named assets, page title, and TTL. Upload the
+   assets with `waymark asset upload --ttl 7 --json hero.webp data.csv`.
+2. Insert the returned absolute URLs in the local HTML. Inspect that exact
+   file, then create it with `waymark create --json --title "Review" --ttl 7 review.html`.
+
+Keep a record of asset IDs separately from the page ID. Replacing an asset
+requires another upload and an approved page update with `--if-updated-at`.
+If creation fails after upload, report the unused assets and ask before deleting
+unless the user's standing instruction already covers that cleanup.
+
+## Make an og:image with headless Chrome
+
+Use a local Chrome or Chromium installation when available. Finish the local
+page and its asset URLs first, then render a 1200 by 630 screenshot:
+
+```bash
+CHROME=chromium  # replace with the installed Chrome executable
+"$CHROME" --headless --screenshot=/tmp/review-og.png \
+  --window-size=1200,630 --hide-scrollbars --virtual-time-budget=5000 \
+  "file://$(pwd)/review.html"
+cwebp -q 82 /tmp/review-og.png -o /tmp/review-og.webp
+```
+
+`cwebp` is an optional local conversion tool, not a Waymark dependency. If it
+is missing, use another installed image encoder or upload PNG within the
+1,500,000-byte limit. Check the image for clipping, loaded fonts, charts, and
+private content. Scripted pages may need more time or a browser automation
+wait for their ready state.
+
+After upload approval, run `waymark asset upload --ttl 7 --json /tmp/review-og.webp`
+and put its absolute URL in `<meta property="og:image" content="…">`.
+Inspect the final HTML and create the page. If the screenshot must show a
+published page, the order is create, capture, upload, then approved CAS update
+using the current `updated_at`. That requires approval covering both writes.
+External unfurl services may cache previews, and Cloudflare Browser Integrity
+Check can block unfurl bots on `workers.dev`. Verify cards in the intended
+chat service before claiming they work.
+
 ## Resolve The CLI
 
 Resolve the executable with `command -v waymark`. If it is missing, follow
