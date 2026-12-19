@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Waymark logo">
-  <!-- the cairn: three stacked slabs with a subtle rightward lean,
-       ink stones below and the teal signal stone on top -->
-  <rect x="11"   y="40" width="42" height="10" rx="3" fill="#2c2f38"/>
-  <rect x="19"   y="28" width="29" height="10" rx="3" fill="#2c2f38"/>
-  <rect x="25.5" y="16" width="16" height="10" rx="3" fill="#1e7c6c"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14" fill="#F4F1E8" stroke="#B7B1A3" stroke-width="1.5"/>
+  <rect x="28.5" y="10.5" width="7" height="43" rx="3" fill="#181B22"/>
+  <path d="M28.5 14 H44.5 L53 21.5 L44.5 29 H28.5 Z" fill="#225BE0"/>
+  <path d="M35.5 32.5 H19.5 L11 40 L19.5 47.5 H35.5 Z" fill="#181B22"/>
 </svg>
