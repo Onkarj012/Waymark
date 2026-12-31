@@ -114,6 +114,19 @@ func TestJoinStopsWhenAnEnvironmentTokenWouldOverrideIt(t *testing.T) {
 	}
 }
 
+func TestJoinStopsWhenTheEnvironmentNamesAnotherInstance(t *testing.T) {
+	s := newLoginServer(t)
+	t.Setenv("WAYMARK_URL", "https://control.example.com")
+	_, err := join(t, s.URL+"/join#"+testSecret)
+	if err == nil || !strings.Contains(err.Error(), "unset WAYMARK_URL") || len(s.secrets) != 0 {
+		t.Errorf("join = %v after sending %q, want advice to unset WAYMARK_URL and an unused invite", err, s.secrets)
+	}
+	t.Setenv("WAYMARK_URL", s.URL)
+	if _, err := join(t, s.URL+"/join#"+testSecret); err != nil {
+		t.Errorf("join with WAYMARK_URL naming the same instance: %v", err)
+	}
+}
+
 func TestJoinAsksBeforeReplacingAccessToAnotherInstance(t *testing.T) {
 	for _, tt := range []struct {
 		name, answer string

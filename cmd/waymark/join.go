@@ -56,6 +56,10 @@ func joinWithInvite(server, secret string, force bool) error {
 	if err := refuseEnvironmentToken(); err != nil {
 		return err
 	}
+	// Every other command would use this address and refuse the new access.
+	if address := os.Getenv("WAYMARK_URL"); address != "" && !sameOrigin(address, server) {
+		return errors.New("WAYMARK_URL is set to another address, so other commands would not use this access; run `unset WAYMARK_URL`, then try again; the invite still works")
+	}
 	existing, err := loadConfig()
 	if err != nil {
 		return err

@@ -46,6 +46,10 @@ The saved access still works, so there is nothing to do. To replace it, run
 That variable overrides the saved login. Run `unset WAYMARK_TOKEN`, then log in
 again. If it comes back in a new terminal, remove it from your shell profile.
 
+**`WAYMARK_URL is set to another address`**
+That variable overrides the saved address. Run `unset WAYMARK_URL`, then run the
+invite command again. The invite still works.
+
 **`this invite was already used, was cancelled, or has expired`**
 An invite works once, within 24 hours. Ask the owner for a new one. If you didn't use
 it, tell them: they should remove that computer from their Devices page.
