@@ -5,12 +5,17 @@ hold the commands. This page says which one to follow, what only the owner may
 do, and when you are finished.
 
 The guides use the `waymark` command. If it isn't there, look in
-`~/.local/bin/waymark`. To install it with your own skill, run this with `claude` or
-`codex`, or leave the name out for another agent:
+`~/.local/bin/waymark`. Once the user has picked a path, install it with the skill
+for the agent you are:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh -s -- claude
-```
+- **Claude Code**, or **Codex** with `codex` at the end. On macOS and Linux:
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh -s -- claude
+  ```
+
+- **Any other agent.** Leave out `-s -- claude`, then run
+  `npx skills add Onkarj012/Waymark`.
 
 ## 1. Pick the path
 

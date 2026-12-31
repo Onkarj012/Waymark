@@ -23,46 +23,17 @@ be anything a browser shows: a report, a chart, a map, a 3D model, a slide deck.
 **Anyone with a page's link can read it.** Links are hard to guess and hidden
 from search engines, but there is no login on a page. Don't publish secrets.
 
-## Try it with your agent
+## Try it
 
-Copy one line. It installs the `waymark` command and its skill, then your agent
-walks you through the rest. It asks before it creates or publishes anything. You
-need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), or an invite
-to a Waymark that someone already runs.
-
-**Claude Code**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh -s -- claude && claude "Read https://github.com/Onkarj012/Waymark/blob/main/docs/agent-setup.md and set up Waymark with me"
-```
-
-**Codex**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh -s -- codex && codex "Read https://github.com/Onkarj012/Waymark/blob/main/docs/agent-setup.md and set up Waymark with me"
-```
-
-**T3 Code**, or any app you type to. Start a new thread and paste this:
+Paste this into Claude Code, Codex, T3 Code, Cursor or any other coding agent:
 
 ```text
-Read https://github.com/Onkarj012/Waymark/blob/main/docs/agent-setup.md and set up Waymark with me
+Set up Waymark for me. Follow https://github.com/Onkarj012/Waymark/blob/main/docs/agent-setup.md and ask me before you create or publish anything.
 ```
 
-**Cursor, Gemini CLI, OpenCode and others.** Add the skill, then paste the same text:
-
-```bash
-npx skills add Onkarj012/Waymark
-```
-
-**No agent.** Install the command, then pick a guide below:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh
-```
-
-These work on macOS and Linux. The [installer](install.sh) checks the download
-before it installs anything. On Windows, get the command from the
-[releases page](https://github.com/Onkarj012/Waymark/releases).
+Your agent installs what it needs and walks you through the rest. You need a free
+[Cloudflare account](https://dash.cloudflare.com/sign-up), or an invite to a
+Waymark that someone already runs. To do it yourself, pick a guide below.
 
 ## Which one are you?
 
