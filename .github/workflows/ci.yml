@@ -26,6 +26,8 @@ jobs:
         run: test -z "$(gofmt -l cmd internal theme)"
       - run: go test ./...
       - run: go vet ./...
+      - name: Test the installer
+        run: bash scripts/e2e/install-smoke.sh
 
   docker:
     runs-on: ubuntu-latest

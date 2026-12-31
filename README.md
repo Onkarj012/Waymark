@@ -23,6 +23,47 @@ be anything a browser shows: a report, a chart, a map, a 3D model, a slide deck.
 **Anyone with a page's link can read it.** Links are hard to guess and hidden
 from search engines, but there is no login on a page. Don't publish secrets.
 
+## Try it with your agent
+
+Copy one line. It installs the `waymark` command and its skill, then your agent
+walks you through the rest. It asks before it creates or publishes anything. You
+need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), or an invite
+to a Waymark that someone already runs.
+
+**Claude Code**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh -s -- claude && claude "Read https://github.com/Onkarj012/Waymark/blob/main/docs/agent-setup.md and set up Waymark with me"
+```
+
+**Codex**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh -s -- codex && codex "Read https://github.com/Onkarj012/Waymark/blob/main/docs/agent-setup.md and set up Waymark with me"
+```
+
+**T3 Code**, or any app you type to. Start a new thread and paste this:
+
+```text
+Read https://github.com/Onkarj012/Waymark/blob/main/docs/agent-setup.md and set up Waymark with me
+```
+
+**Cursor, Gemini CLI, OpenCode and others.** Add the skill, then paste the same text:
+
+```bash
+npx skills add Onkarj012/Waymark
+```
+
+**No agent.** Install the command, then pick a guide below:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh
+```
+
+These work on macOS and Linux. The [installer](install.sh) checks the download
+before it installs anything. On Windows, get the command from the
+[releases page](https://github.com/Onkarj012/Waymark/releases).
+
 ## Which one are you?
 
 | You want to | Read |
@@ -33,9 +74,6 @@ from search engines, but there is no login on a page. Don't publish secrets.
 | Use your own domain, now or later | [Choose and change your domain](docs/domains.md) |
 | Upgrade, back up, or remove a lost device | [Look after your instance](docs/operations.md) |
 | Fix something | [Fix problems](docs/troubleshooting.md) |
-
-**Setting this up with an AI agent?** Give it this repository's URL and ask it
-to follow [docs/agent-setup.md](docs/agent-setup.md).
 
 ## Publish a page
 
@@ -74,7 +112,7 @@ Other everyday commands, with flags always before the page ID:
 ## Let your agent publish
 
 The CLI includes a skill that teaches an agent when to publish and how to build
-a good page. Install it for the client you use:
+a good page. If you didn't install it above, run the line for your client:
 
 ```bash
 waymark skill install --client claude   # Claude Code
