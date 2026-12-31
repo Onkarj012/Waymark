@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Waymark logo">
+  <style>@media (prefers-color-scheme: dark) { .post { fill: #ffffff } .arrow { fill: #a887f5 } }</style>
+  <path class="post" fill="#0a0a0a" d="M4 4H16V32L4 44Z"/>
+  <path class="post" fill="#0a0a0a" d="M60 4H48V32L60 44Z"/>
+  <path class="arrow" fill="#6b3ad1" d="M32 22 60 50V60H52L32 40 12 60H4V50Z"/>
+</svg>
