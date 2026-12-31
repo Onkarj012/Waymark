@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Cloudflare Workers + D1 port of the Waymark control and content servers.",
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "configure": "node scripts/configure.mjs",
     "owner-link": "node scripts/owner-link.mjs",
     "postinstall": "node scripts/embed-theme.mjs",

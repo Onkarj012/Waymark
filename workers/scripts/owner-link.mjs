@@ -3,7 +3,7 @@
 // can make one. The secret itself never leaves this process and the browser.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,9 +33,13 @@ function controlUrl(configPath) {
   return new URL(value).origin;
 }
 
-function saveHash(hash, configPath, values) {
+/** The installed Wrangler's own script. Throws when npm ci hasn't run. */
+export function wranglerPath() {
   const manifest = createRequire(import.meta.url).resolve("wrangler/package.json");
-  const wrangler = resolve(dirname(manifest), JSON.parse(readFileSync(manifest, "utf8")).bin.wrangler);
+  return resolve(dirname(manifest), JSON.parse(readFileSync(manifest, "utf8")).bin.wrangler);
+}
+
+function saveHash(hash, configPath, values) {
   // D1's own clock sets the times, so a wrong clock here can't stretch the link.
   const time = "%Y-%m-%dT%H:%M:%fZ";
   const sql =
@@ -44,7 +48,7 @@ function saveHash(hash, configPath, values) {
   const target = values.local ? ["--local", ...(values["persist-to"] ? ["--persist-to", values["persist-to"]] : [])] : ["--remote"];
   const result = spawnSync(
     process.execPath,
-    [wrangler, "d1", "execute", "DB", ...target, "--yes", "-c", configPath, "--command", sql],
+    [wranglerPath(), "d1", "execute", "DB", ...target, "--yes", "-c", configPath, "--command", sql],
     { encoding: "utf8", stdio: ["inherit", "pipe", "pipe"] },
   );
   if (result.status === 0) return;
@@ -55,14 +59,27 @@ function saveHash(hash, configPath, values) {
   throw new Error(`Wrangler could not write to the database. If you aren't signed in, run npx wrangler login.\n\n${output.trim()}`);
 }
 
-/** Resolves to false when there is no local screen to open the link on. */
-function openBrowser(link) {
+/** Makes a one-time owner link. Whoever sees it can become the owner. */
+export function createOwnerLink(configPath, values = {}) {
+  const secret = randomBytes(32).toString("base64url");
+  const link = `${controlUrl(configPath)}/admin/owner-link#${secret}`;
+  saveHash(createHash("sha256").update(secret).digest("hex"), configPath, values);
+  return link;
+}
+
+/** False when there is no local screen to open a link on. */
+export function hasScreen() {
   const { SSH_CONNECTION, DISPLAY, WAYLAND_DISPLAY } = process.env;
-  if (SSH_CONNECTION) return Promise.resolve(false);
+  if (SSH_CONNECTION) return false;
+  return ["darwin", "win32"].includes(process.platform) || Boolean(DISPLAY || WAYLAND_DISPLAY);
+}
+
+/** Resolves to false when the link could not be opened. */
+export function openBrowser(link) {
+  if (!hasScreen()) return Promise.resolve(false);
   let command = ["xdg-open", link];
   if (process.platform === "darwin") command = ["open", link];
   else if (process.platform === "win32") command = ["rundll32", "url.dll,FileProtocolHandler", link];
-  else if (!DISPLAY && !WAYLAND_DISPLAY) return Promise.resolve(false);
   return new Promise((done) => {
     const child = spawn(command[0], command.slice(1), { stdio: "ignore", detached: true });
     child.on("error", () => done(false));
@@ -89,9 +106,7 @@ async function main() {
   }
   if (values["persist-to"] && !values.local) throw new Error("--persist-to only works with --local.");
   const configPath = resolve(values.config ?? resolve(workersDir, "wrangler.control.toml"));
-  const secret = randomBytes(32).toString("base64url");
-  const link = `${controlUrl(configPath)}/admin/owner-link#${secret}`;
-  saveHash(createHash("sha256").update(secret).digest("hex"), configPath, values);
+  const link = createOwnerLink(configPath, values);
 
   if (!values.print && (await openBrowser(link))) {
     console.log("Opened an owner link in your browser. Press the button there within 10 minutes.");
@@ -103,7 +118,9 @@ async function main() {
   console.log(link);
 }
 
-main().catch((error) => {
-  console.error(`Owner link failed: ${error.message}`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`Owner link failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+}

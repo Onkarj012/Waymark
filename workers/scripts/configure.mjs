@@ -1,5 +1,6 @@
-import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
@@ -24,6 +25,7 @@ New instance, writes both configs:
   --database-id <uuid>   D1 database ID returned by wrangler d1 create waymark
   --pages-host <host>    Optional: your own hostname for public pages
   --control-host <host>  Optional: your own hostname for the API and sign-in
+  --account-id <id>      Optional: the account to use, if you have several
   --force                Replace existing config files, after backing them up
 
 Existing instance, changes only its addresses:
@@ -38,9 +40,10 @@ Either:
 
 Missing new-instance values are prompted for in an interactive terminal.
 This command only touches local files. It never creates resources or deploys.
+npm run setup does the whole setup, including this step.
 `;
 
-function checkHost(flag, host) {
+export function checkHost(flag, host) {
   const labels = host.split(".");
   const valid = host.length <= 253 && labels.length >= 2 &&
     labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) &&
@@ -56,7 +59,15 @@ function checkDistinct(pagesHost, controlHost) {
   }
 }
 
-const isWorkersDev = (host) => host.endsWith(".workers.dev");
+export function checkMatching(control, content) {
+  for (const key of ["pagesHost", "controlHost", "databaseId", "accountId"]) {
+    if (control[key] !== content[key]) {
+      throw new Error("The two configs disagree about their addresses, database or account. Make them match first.");
+    }
+  }
+}
+
+export const isWorkersDev = (host) => host.endsWith(".workers.dev");
 
 function routeBlock(host) {
   return `\n[[routes]]\npattern = "${host}"\ncustom_domain = true\n`;
@@ -86,7 +97,7 @@ function hostOf(url, key, path) {
   throw new Error(`${path} must set ${key} to an https:// address. Edit this file by hand.`);
 }
 
-function readExisting(text, path) {
+export function readExisting(text, path) {
   if (/^[ \t]*routes?[ \t]*=/m.test(text)) {
     throw new Error(`${path} uses an inline route setting. Edit this file by hand.`);
   }
@@ -94,6 +105,7 @@ function readExisting(text, path) {
     .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
   return {
     name: readSetting(text, "name", path),
+    accountId: readSetting(text, "account_id", path, true),
     databaseId: readSetting(text, "database_id", path),
     pagesHost: hostOf(readSetting(text, "PUBLIC_BASE_URL", path), "PUBLIC_BASE_URL", path),
     controlHost: hostOf(readSetting(text, "CONTROL_BASE_URL", path), "CONTROL_BASE_URL", path),
@@ -153,6 +165,51 @@ async function fileState(path) {
   }
 }
 
+/** The two addresses of a new instance. The subdomain isn't needed when both
+ * are the owner's own hostnames. */
+export function newHosts({ subdomain, "pages-host": ownPages, "control-host": ownControl }) {
+  if ((ownPages === undefined) !== (ownControl === undefined)) {
+    throw new Error("A new instance needs both --pages-host and --control-host, or neither.");
+  }
+  if (subdomain !== undefined && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)) {
+    throw new Error("Subdomain must be one lowercase DNS label, 1-63 letters/digits/hyphens, with no leading or trailing hyphen.");
+  }
+  const freePages = `waymark-content.${subdomain}.workers.dev`;
+  const freeControl = `waymark-control.${subdomain}.workers.dev`;
+  const pagesHost = ownPages ?? freePages;
+  const controlHost = ownControl ?? freeControl;
+  checkDistinct(pagesHost, controlHost);
+  for (const [host, free] of [[pagesHost, freePages], [controlHost, freeControl]]) {
+    if (isWorkersDev(host) && host !== free) throw new Error(`The free address for this Worker is ${free}.`);
+  }
+  return { pagesHost, controlHost };
+}
+
+/** Fills in both templates. An existing config is an error, unless force
+ * replaces it or keep leaves it exactly as it is. */
+export async function planFiles({ databaseId, accountId, pagesHost, controlHost }, outputDir, { force = false, keep = false } = {}) {
+  return Promise.all(roles.map(async (role) => {
+    const path = resolve(outputDir, `wrangler.${role}.toml`);
+    const state = await fileState(path);
+    if (state && keep) {
+      const before = await readFile(path, "utf8");
+      return { role, path, before, after: before };
+    }
+    if (state && (!force || !state.isFile())) {
+      throw new Error(`Refusing to overwrite ${path}. To change only its addresses, pass --pages-host and --control-host without --subdomain or --database-id. Use --force only to replace regular files intentionally.`);
+    }
+    const template = await readFile(resolve(workersDir, `wrangler.${role}.example.toml`), "utf8");
+    const host = role === "content" ? pagesHost : controlHost;
+    let text = template.replaceAll("__D1_DATABASE_ID__", databaseId);
+    text = replaceSetting(text, "PUBLIC_BASE_URL", `https://${pagesHost}`);
+    text = replaceSetting(text, "CONTROL_BASE_URL", `https://${controlHost}`);
+    if (/__[A-Z0-9_]+__/.test(text)) throw new Error(`Unresolved placeholder in ${role} template.`);
+    if (accountId) text = text.replace(/^name[ \t]*=.*$/m, (line) => `${line}\naccount_id = "${accountId}"`);
+    if (!isWorkersDev(host)) text = `${text.trimEnd()}\n${routeBlock(host)}`;
+    return { role, path, before: state ? await readFile(path, "utf8") : undefined, after: text };
+  }));
+}
+
 async function planNew(values, outputDir) {
   let { subdomain } = values;
   let databaseId = values["database-id"];
@@ -168,41 +225,15 @@ async function planNew(values, outputDir) {
       prompt.close();
     }
   }
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)) {
-    throw new Error("Subdomain must be one lowercase DNS label, 1-63 letters/digits/hyphens, with no leading or trailing hyphen.");
-  }
+  const { pagesHost, controlHost } = newHosts({ ...values, subdomain });
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(databaseId)) {
     throw new Error("Database ID must be a UUID, not a database name.");
   }
-  if ((values["pages-host"] === undefined) !== (values["control-host"] === undefined)) {
-    throw new Error("A new instance needs both --pages-host and --control-host, or neither.");
+  const accountId = values["account-id"];
+  if (accountId !== undefined && !/^[0-9a-f]{32}$/.test(accountId)) {
+    throw new Error("Account ID must be 32 lowercase letters and digits. npx wrangler whoami lists yours.");
   }
-  const freePages = `waymark-content.${subdomain}.workers.dev`;
-  const freeControl = `waymark-control.${subdomain}.workers.dev`;
-  const pagesHost = values["pages-host"] ?? freePages;
-  const controlHost = values["control-host"] ?? freeControl;
-  checkDistinct(pagesHost, controlHost);
-  for (const [host, free] of [[pagesHost, freePages], [controlHost, freeControl]]) {
-    if (isWorkersDev(host) && host !== free) throw new Error(`The free address for this Worker is ${free}.`);
-  }
-
-  const files = await Promise.all(roles.map(async (role) => {
-    const template = await readFile(resolve(workersDir, `wrangler.${role}.example.toml`), "utf8");
-    const host = role === "content" ? pagesHost : controlHost;
-    let text = template
-      .replaceAll("__WORKERS_SUBDOMAIN__", subdomain)
-      .replaceAll("__D1_DATABASE_ID__", databaseId);
-    if (/__[A-Z0-9_]+__/.test(text)) throw new Error(`Unresolved placeholder in ${role} template.`);
-    text = replaceSetting(text, "PUBLIC_BASE_URL", `https://${pagesHost}`);
-    text = replaceSetting(text, "CONTROL_BASE_URL", `https://${controlHost}`);
-    if (!isWorkersDev(host)) text = `${text.trimEnd()}\n${routeBlock(host)}`;
-    const path = resolve(outputDir, `wrangler.${role}.toml`);
-    const state = await fileState(path);
-    if (state && (!values.force || !state.isFile())) {
-      throw new Error(`Refusing to overwrite ${path}. To change only its addresses, pass --pages-host and --control-host without --subdomain or --database-id. Use --force only to replace regular files intentionally.`);
-    }
-    return { role, path, before: state ? await readFile(path, "utf8") : undefined, after: text };
-  }));
+  const files = await planFiles({ databaseId, accountId, pagesHost, controlHost }, outputDir, { force: values.force });
   return { mode: "create", pagesHost, controlHost, redirects: [], files };
 }
 
@@ -217,11 +248,7 @@ async function planChange(values, outputDir) {
     return { role, path, before, current: readExisting(before, path) };
   }));
   const [control, content] = files.map((file) => file.current);
-  for (const key of ["pagesHost", "controlHost", "databaseId"]) {
-    if (control[key] !== content[key]) {
-      throw new Error("The two configs disagree about their addresses or database. Make them match before changing the domain.");
-    }
-  }
+  checkMatching(control, content);
   const pagesHost = values["pages-host"] ?? control.pagesHost;
   const controlHost = values["control-host"] ?? control.controlHost;
   checkDistinct(pagesHost, controlHost);
@@ -250,11 +277,11 @@ async function planChange(values, outputDir) {
   return { mode: "change", pagesHost, controlHost, redirects, files };
 }
 
-async function writeFiles(plan, outputDir) {
+export async function writeFiles(files, outputDir) {
   await mkdir(outputDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
   const suffix = `${stamp}-${randomUUID().slice(0, 8)}`;
-  const changed = plan.files.filter((file) => file.before !== file.after);
+  const changed = files.filter((file) => file.before !== file.after);
   for (const file of changed) {
     if (file.before === undefined) continue;
     file.backup = `${file.path}.backup-${suffix}`;
@@ -336,6 +363,7 @@ async function main() {
       "database-id": { type: "string" },
       "pages-host": { type: "string" },
       "control-host": { type: "string" },
+      "account-id": { type: "string" },
       "output-dir": { type: "string" },
       force: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
@@ -358,17 +386,19 @@ async function main() {
   const isChange = (values["pages-host"] !== undefined || values["control-host"] !== undefined) &&
     values.subdomain === undefined && values["database-id"] === undefined;
   const plan = isChange ? await planChange(values, outputDir) : await planNew(values, outputDir);
-  if (!values["dry-run"]) await writeFiles(plan, outputDir);
+  if (!values["dry-run"]) await writeFiles(plan.files, outputDir);
   const result = report(plan, values["dry-run"]);
   if (values.json) stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   else printReport(result);
 }
 
-main().catch((error) => {
-  if (process.argv.includes("--json")) {
-    stdout.write(`${JSON.stringify({ ok: false, error: error.message }, null, 2)}\n`);
-  } else {
-    console.error(`Configure failed: ${error.message}`);
-  }
-  process.exitCode = 1;
-});
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    if (process.argv.includes("--json")) {
+      stdout.write(`${JSON.stringify({ ok: false, error: error.message }, null, 2)}\n`);
+    } else {
+      console.error(`Configure failed: ${error.message}`);
+    }
+    process.exitCode = 1;
+  });
+}
