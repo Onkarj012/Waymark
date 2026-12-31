@@ -2,7 +2,11 @@
 
 Use this when someone already runs Waymark, or when you are adding another
 computer to your own instance. You need the instance's address, such as
-`https://pages.example.com`. You do not need the admin passcode.
+`https://pages.example.com`.
+
+No instance yet? [Run your own on Cloudflare](self-hosting/cloudflare-workers.md)
+with one command. It also connects the computer you run it on, if you do step 1
+first.
 
 ## 1. Install the CLI
 

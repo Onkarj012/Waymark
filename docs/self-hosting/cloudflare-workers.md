@@ -3,7 +3,7 @@
 This is the recommended way to run Waymark. It works on Cloudflare's free plan,
 and you don't need to buy a domain.
 
-You will create one database and two small services, called Workers. One Worker
+One command creates a database and two small services, called Workers. One Worker
 shows public pages. The other handles sign-in and publishing. They stay on
 separate addresses because published pages can run scripts.
 
@@ -12,101 +12,60 @@ separate addresses because published pages can run scripts.
 - A Cloudflare account.
 - Node.js 24. Version 22.19 or newer also works for setup, but three of the
   project's tests fail on it. Versions 18 and 20 don't work.
-- The [Waymark CLI](../join.md#1-install-the-cli).
+- To publish from this computer, the [Waymark CLI](../join.md#1-install-the-cli).
+  You can also add it later.
 - To use your own domain from the start, read
   [Choose and change your domain](../domains.md) first.
 
-## 1. Get the code and sign in to Cloudflare
+## Set it up
 
 ```bash
 git clone https://github.com/Onkarj012/Waymark.git
 cd Waymark
 git switch --detach v0.4.0
 cd workers
-npm ci
-npx wrangler login
+npm run setup
 ```
 
-Keep this folder. You will use it to upgrade. Run every command below from
-`workers/`.
+The command:
 
-In the Cloudflare dashboard, open **Workers & Pages** and find your
-`workers.dev` subdomain. New accounts choose one there. If yours is
-`my-account.workers.dev`, you need the `my-account` part.
+1. Installs its dependencies, and opens Cloudflare's sign-in page if you aren't
+   signed in.
+2. Asks for your `workers.dev` subdomain, and links to the page that shows it.
+3. Shows what it will create and in which account, then asks once.
+4. Creates the database, both config files, the tables and a random signing key,
+   and deploys both Workers. You never see or save the key.
+5. Waits until both addresses answer.
+6. Opens a one-time owner link in your browser. Press the button and add a passkey.
+7. Connects this computer, if the CLI is installed.
 
-## 2. Create the database
+To use your own domain, add both names:
 
 ```bash
-npx wrangler d1 create waymark
+npm run setup -- --pages-host pages.example.com --control-host control.example.com
 ```
 
-Copy the `database_id` it prints.
+Keep the `Waymark` folder. You will use it to upgrade. Also keep a copy of
+`workers/wrangler.control.toml` and `workers/wrangler.content.toml` somewhere
+safe. Git ignores them, because they describe your account.
 
-## 3. Write the config
+## If it stops
 
-```bash
-npm run configure -- --subdomain my-account \
-  --database-id 00000000-0000-4000-8000-000000000001
-```
+Run the command it prints. Setup looks at what is already there and does what is
+missing. Until the instance has a passkey, a connected computer, a page or a file,
+it also deploys both Workers again, because a failed deploy can look finished. It
+never replaces a config file or a signing key.
 
-Replace both values with yours. To use your own domain, also add `--pages-host`
-and `--control-host`.
+If the account or the configs change while setup waits for your answer, it stops
+and changes nothing. Don't run setup twice at the same time. It checks for a
+signing key right before it stores one, but a key that appears in the second or
+two after that check would be replaced.
 
-This writes `wrangler.control.toml` and `wrangler.content.toml`, and prints
-your two addresses. Git ignores both files, because they describe your account.
-Keep a copy somewhere safe.
+If your account already has a database or Worker with the same name, setup
+names it and waits for you to type `yes`. If the account already runs Waymark,
+setup changes nothing and tells you how to connect to it.
 
-## 4. Create the tables
-
-```bash
-npm run d1:migrate:remote
-```
-
-## 5. Set the admin passcode
-
-Generate a long passcode and save it in your password manager:
-
-```bash
-openssl rand -base64 48
-```
-
-Then paste it at the prompt:
-
-```bash
-npx wrangler secret put WAYMARK_ADMIN_PASSCODE -c wrangler.control.toml
-```
-
-If Wrangler offers to create the Worker, say yes. You use this passcode only in
-the browser, until you add a passkey. Never give it to an AI agent or commit it.
-
-## 6. Deploy
-
-```bash
-npm run deploy:control
-npm run deploy:content
-```
-
-## 7. Connect this computer
-
-Use the **Pages** address that `configure` printed. If you set your own domain,
-that is the one to use, because the free address won't answer:
-
-```bash
-waymark login waymark-content.my-account.workers.dev
-```
-
-Open the link it prints, sign in with the passcode, and approve. Then open
-`/admin/passkeys` on the control address and add a passkey. After that, the
-passcode no longer signs you in. If you get locked out, see
-[Lost access](../operations.md#lost-access).
-
-Check everything:
-
-```bash
-waymark doctor
-```
-
-## 8. Publish a test page
+## Publish a test page
 
 ```bash
 cat > /tmp/waymark-test.html <<'HTML'
@@ -125,7 +84,8 @@ HTML
 waymark create --title "Waymark test" --ttl 1 /tmp/waymark-test.html
 ```
 
-Open the URL it prints. The page deletes itself after a day.
+Open the URL it prints. The page deletes itself after a day. If something looks
+wrong, run `waymark doctor`.
 
 You're done. Next, you can [add the agent skill](../join.md#4-add-the-agent-skill),
 [let other people join](../join.md), or read how to
@@ -134,6 +94,59 @@ You're done. Next, you can [add the agent skill](../join.md#4-add-the-agent-skil
 ---
 
 The rest of this page is reference.
+
+## Setup options
+
+| Option | What it does |
+|---|---|
+| `--subdomain my-account` | Gives your `workers.dev` subdomain, so setup doesn't ask |
+| `--pages-host`, `--control-host` | Use your own hostnames. Give both |
+| `--account ID` | Picks the Cloudflare account, if you have several |
+| `--dry-run` | Shows the plan and changes nothing |
+| `--yes` | Skips the question about creating things |
+| `--use-existing` | Agrees to use a database, Worker or hostname that already exists. `--yes` doesn't cover this |
+| `--no-login` | Doesn't connect this computer |
+| `--json` | Prints one JSON object and never asks. For scripts and agents |
+
+Without a terminal, setup never waits for an answer. It stops and names the
+missing option. It also never makes an owner link there, because whoever sees
+the link can become the owner.
+
+With your own hostnames and no terminal, setup also needs `--use-existing`.
+Cloudflare then replaces any DNS record or Worker already on those names without
+asking, so check first that nothing else uses them. In a terminal, Cloudflare's
+tool asks you. The plan lists every hostname in your configs, also the old ones
+that redirect after a domain change. Setup stops if it can't read a route.
+
+Setup works on the Workers named in the configs, even if `CLOUDFLARE_ENV` or
+`WRANGLER_CI_OVERRIDE_NAME` is set. It stops if one of these could send Wrangler or
+your Cloudflare sign-in to another address: `CLOUDFLARE_API_BASE_URL`,
+`CF_API_BASE_URL`, `WRANGLER_API_ENVIRONMENT`, `CLOUDFLARE_COMPLIANCE_REGION`,
+`WRANGLER_AUTH_DOMAIN`, `WRANGLER_AUTH_URL`, `WRANGLER_TOKEN_URL` or
+`WRANGLER_REVOKE_URL`. It checks the environment, and the `.env` files in
+`workers/`. `npm run owner-link` does the same.
+
+## Set it up by hand
+
+These are the steps `npm run setup` runs. Run them from `workers/`, in this order:
+
+```bash
+npm ci
+npx wrangler login
+npx wrangler d1 create waymark
+npm run configure -- --subdomain my-account \
+  --database-id 00000000-0000-4000-8000-000000000001
+npm run d1:migrate:remote
+openssl rand -base64 48 | npx wrangler secret put WAYMARK_ADMIN_PASSCODE -c wrangler.control.toml
+npm run deploy:control
+npm run deploy:content
+npm run owner-link
+waymark login waymark-content.my-account.workers.dev
+```
+
+Use your own subdomain, and the `database_id` that `d1 create` prints. If you
+have several Cloudflare accounts, add `--account-id` to `configure`, and set
+`CLOUDFLARE_ACCOUNT_ID` before `d1 create`.
 
 ## Free hosting limits
 

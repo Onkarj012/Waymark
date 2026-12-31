@@ -28,7 +28,7 @@ from search engines, but there is no login on a page. Don't publish secrets.
 | You want to | Read |
 |---|---|
 | Use an instance someone already runs | [Join an instance](docs/join.md) |
-| Run your own, free, with no domain to buy | [Run on Cloudflare](docs/self-hosting/cloudflare-workers.md) |
+| Run your own with one command, free, with no domain to buy | [Run on Cloudflare](docs/self-hosting/cloudflare-workers.md) |
 | Run your own on a server you control | [Run with Docker](docs/self-hosting/docker.md) |
 | Use your own domain, now or later | [Choose and change your domain](docs/domains.md) |
 | Upgrade, back up, or remove a lost device | [Look after your instance](docs/operations.md) |

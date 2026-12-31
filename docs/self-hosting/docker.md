@@ -31,8 +31,13 @@ The new `waymark-server` folder holds your settings and data, away from the
 code. Create the next three files there, and run every `docker compose` command
 from it.
 
-Create `.env`, mode `0600`, with
-`WAYMARK_ADMIN_PASSCODE` set to a unique secret from your password manager.
+Create `.env` with a random signing key. You never need to see or type it, but it
+must stay the same. This keeps a file that already exists:
+
+```bash
+[ -e .env ] || (umask 077; echo "WAYMARK_ADMIN_PASSCODE=$(openssl rand -hex 32)" > .env)
+```
+
 Never commit it or print it in logs.
 
 Save this `compose.yaml` beside that `.env` and the `data` directory:
@@ -100,18 +105,28 @@ curl --fail https://control.example.com/healthz
 curl --fail https://pages.example.com/healthz
 curl -s -o /dev/null -w '%{http_code}\n' https://pages.example.com/api/pages
 curl -s -o /dev/null -w '%{http_code}\n' https://control.example.com/p/abcdefghijkl
+```
+
+Both health checks must return 200. The two wrong-origin requests must return
+421.
+
+## Sign in for the first time
+
+```bash
+docker compose exec waymark /app/server owner-link
+```
+
+Open the link it prints within 10 minutes, press the button, and add a passkey.
+Never share the link, because whoever uses it becomes the owner. Then connect a
+computer that has the [Waymark CLI](../join.md#1-install-the-cli):
+
+```bash
 waymark login pages.example.com
 waymark doctor
 ```
 
-Sign in with the passcode, or run
-`docker compose exec waymark /app/server owner-link` for a one-time link. Then add
-a passkey at `/admin/passkeys` on the control address. After that, the passcode no
-longer signs you in.
-
-Both health checks must return 200. The two wrong-origin requests must return
-421. Approve the device through the control-origin browser UI. Publish an
-approved one-day smoke page and confirm it opens on the content origin.
+Approve it in the browser. Then publish a one-day test page and check that it
+opens on the pages address.
 
 Next, [let other people join](../join.md) or read how to
 [look after your instance](../operations.md). To change the names later, see
