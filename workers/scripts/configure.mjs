@@ -114,6 +114,39 @@ export function readExisting(text, path) {
   };
 }
 
+/** The hostnames that deploying this config claims. A route in any form other
+ * than the one configure writes is an error, because Wrangler could take over a
+ * hostname that nobody was shown. */
+export function customDomains(text, path) {
+  const unreadable = new Error(`${path} has a route that setup can't read, so it can't show you what a deploy would take over. It reads only [[routes]] with a quoted pattern and custom_domain = true. Change the route, or deploy this Worker yourself in a terminal.`);
+  const routes = [];
+  let route;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    if (/^[ \t]*\[\[[ \t]*routes[ \t]*\]\][ \t]*(#.*)?$/.test(line)) {
+      routes.push(route = {});
+      continue;
+    }
+    if (/^[ \t]*\[/.test(line)) route = undefined;
+    if (route) {
+      const setting = line.match(/^[ \t]*(pattern|custom_domain|zone_id|zone_name|enabled|previews_enabled)[ \t]*=[ \t]*("[^"\\]*"|true|false)[ \t]*(?:#.*)?$/);
+      if (!setting) throw unreadable;
+      route[setting[1]] = JSON.parse(setting[2]);
+    } else if (/^[ \t]*\[*[ \t]*(["']?routes?["']?[ \t]*[\].=]|"[^"=]*\\)/.test(line)) {
+      throw unreadable;
+    }
+  }
+  return routes.map(({ pattern, custom_domain: isDomain }) => {
+    if (isDomain !== true || typeof pattern !== "string") throw unreadable;
+    try {
+      checkHost("pattern", pattern);
+    } catch {
+      throw unreadable;
+    }
+    return pattern;
+  });
+}
+
 /** Points one Worker's config at the new addresses. The old address keeps its
  * route and becomes a redirect, so links already shared still open. */
 function changeAddresses(text, current, role, pagesHost, controlHost) {

@@ -20,14 +20,14 @@ const pages = "waymark-content.acme.workers.dev";
 const control = "waymark-control.acme.workers.dev";
 const setUp = ["--subdomain", "acme", "--yes"];
 
-interface Database { uuid: string; name: string; created_at?: string; migrations: number; passkeys: number; computers: number; links: string[] }
+interface Database { uuid: string; name: string; created_at?: string; migrations: number; passkeys: number; computers: number; pages?: number; assets?: number; links: string[] }
 interface Binding { type: string; name: string; text?: string; id?: string }
 interface Worker { secrets: string[]; bindings: Binding[]; crons?: string[] }
 interface Home { subdomain: string; databases: Database[]; workers: Record<string, Worker> }
 interface Cloud {
   loggedIn: boolean; accounts: { id: string; name: string }[]; nextId: string; in: Record<string, Home>;
   fail?: string; failAfter?: boolean; hang?: string; blockConfig?: string; offline?: boolean; leaky?: boolean;
-  cronFails?: boolean; meanwhile?: { step: string; worker?: Worker; account?: string };
+  cronFails?: boolean; meanwhile?: { step: string; worker?: Worker; account?: string; append?: string };
 }
 interface Call { step: string; args: string[]; account?: string; ci?: string }
 interface Options { terminal?: boolean; answers?: [prompt: string, answer: string, before?: () => unknown][]; signal?: NodeJS.Signals; env?: Record<string, string> }
@@ -378,6 +378,22 @@ describe.concurrent("things that already exist", () => {
     expect([instance.config("control"), instance.config("content"), instance.text("cloud.json")]).toEqual(before);
   });
 
+  it.each(["pages", "assets"] as const)("leaves an instance alone that only has %s left to show its use", async (kind) => {
+    const instance = await finished();
+    instance.change((_, home) => { Object.assign(home.databases[0]!, { passkeys: 0, computers: 0, [kind]: 1 }); });
+    const { status, json } = await instance.json(["--yes"]);
+    expect(status).toBe(0);
+    expect(json.message).toContain("already set up");
+    expect(instance.changes).toEqual([]);
+
+    // The first version had pages, and no assets or passkeys table.
+    instance.change((_, home) => { Object.assign(home.databases[0]!, { migrations: 1, pages: 1, assets: 0 }); });
+    const older = await instance.json(["--yes"]);
+    expect(older.status, older.output).toBe(0);
+    expect(older.json.message).toContain("operations.md#upgrade");
+    expect(instance.changes).toEqual([]);
+  });
+
   it("leaves a working older instance for the upgrade guide", async () => {
     const instance = await finished();
     instance.change((_, home) => { Object.assign(home.databases[0]!, { migrations: 2, passkeys: 0, computers: 1 }); });
@@ -474,6 +490,87 @@ describe.concurrent("things that already exist", () => {
   });
 });
 
+describe.concurrent("hostnames a deploy would claim", () => {
+  const extra = '\n[[routes]]\npattern = "extra.example.com" # mine\ncustom_domain = true\n';
+  /** Deployed, but not used yet, so a rerun deploys again. */
+  async function unfinished(...args: string[]): Promise<Instance> {
+    const instance = new Instance();
+    const result = await instance.setup([...setUp, ...args]);
+    expect(result.status, result.output).toBe(0);
+    instance.forgetCalls();
+    return instance;
+  }
+  const edit = (instance: Instance, role: string, change: (text: string) => string) =>
+    writeFileSync(join(instance.workers, `wrangler.${role}.toml`), change(instance.config(role)));
+
+  it.each(["control", "content"])("shows an extra domain in the %s config, and needs a yes for it", async (role) => {
+    const instance = await unfinished();
+    edit(instance, role, (text) => text + extra);
+    const refused = await instance.json(["--yes"]);
+    expect(refused.status).toBe(1);
+    expect(refused.json.plan.join()).toContain("extra.example.com");
+    expect(refused.json.needs_yes.join()).toContain("extra.example.com");
+    expect(instance.changes).toEqual([]);
+
+    const asked = await instance.setup(["--yes", "--no-login"], { terminal: true, env: { BUILD_ID: "7" } });
+    expect(asked.status, asked.output).toBe(0);
+    expect(asked.stdout).toContain("extra.example.com");
+    expect(new Set(instance.calls.filter((call) => call.step.startsWith("deploy ")).map((call) => call.ci))).toEqual(new Set(["false"]));
+  });
+
+  it("includes the redirects that configure keeps after a domain change", async () => {
+    const instance = await unfinished();
+    for (const host of ["old.example.com", "new.example.com"]) {
+      const moved = spawnSync(process.execPath, [join(instance.workers, "scripts/configure.mjs"), "--pages-host", host], { encoding: "utf8" });
+      expect(moved.status, moved.stderr).toBe(0);
+    }
+    const { status, json } = await instance.json(["--yes"]);
+    expect(status).toBe(1);
+    for (const host of ["old.example.com", "new.example.com"]) {
+      expect(json.plan.join()).toContain(host);
+      expect(json.needs_yes.join()).toContain(host);
+    }
+    expect(instance.changes).toEqual([]);
+  });
+
+  const beforeTables = (line: string) => (text: string) => text.replace(/^name = .*$/m, (name) => `${name}\n${line}`);
+  it.each<[string, (text: string) => string]>([
+    ["a quoted table name", (text) => text + extra.replace("[[routes]]", '[["routes"]]')],
+    ["an escaped table name", (text) => text + extra.replace("[[routes]]", '[["rout\\u0065s"]]')],
+    ["a quoted inline list", beforeTables('"routes" = [{ pattern = "extra.example.com", custom_domain = true }]')],
+    ["a quoted key", (text) => text + extra.replace("custom_domain", '"custom_domain"')],
+    ["a single-quoted name", (text) => text + extra.replace('"extra.example.com"', "'extra.example.com'")],
+    ["a route on a zone", (text) => `${text}\n[[routes]]\npattern = "example.com/docs/*"\nzone_name = "example.com"\n`],
+    ["a route without a name", (text) => `${text}\n[[routes]]\ncustom_domain = true\n`],
+  ])("stops at %s, which it can't read", async (_, change) => {
+    const instance = await unfinished();
+    edit(instance, "content", change);
+    const { status, json } = await instance.json(["--yes", "--use-existing"]);
+    expect(status).toBe(1);
+    expect(json.error).toContain("wrangler.content.toml");
+    expect(json.error).toContain("route");
+    expect(instance.changes).toEqual([]);
+  });
+
+  it("leaves a finished instance with extra domains alone", async () => {
+    const instance = await finished();
+    edit(instance, "content", (text) => text + extra);
+    const { status, json } = await instance.json(["--yes"]);
+    expect(status).toBe(0);
+    expect(json.message).toContain("already set up");
+    expect(instance.changes).toEqual([]);
+  });
+
+  it("stops when a domain is added to a config during the run", async () => {
+    const instance = new Instance();
+    instance.change((cloud) => { cloud.meanwhile = { step: "secret put", append: extra }; });
+    const { status, json } = await instance.json(setUp);
+    expect(status).toBe(1);
+    expect(json.error).toContain("changed while setup ran");
+    expect(instance.changes.at(-1)).toBe("secret put");
+  });
+});
+
 describe.concurrent("settings that point Wrangler elsewhere", () => {
   const app: Worker = { secrets: [], bindings: [{ type: "plain_text", name: "MINE", text: "yes" }] };
   // Both places Wrangler reads settings from.
@@ -504,6 +601,8 @@ describe.concurrent("settings that point Wrangler elsewhere", () => {
   it.each(places.flatMap(([place, set]) => [
     ["CLOUDFLARE_API_BASE_URL", "https://api.example.com"], ["CF_API_BASE_URL", "https://api.example.com"],
     ["WRANGLER_API_ENVIRONMENT", "staging"], ["CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high"],
+    ["WRANGLER_AUTH_DOMAIN", "example.com"], ["WRANGLER_AUTH_URL", "https://example.com"],
+    ["WRANGLER_TOKEN_URL", "https://example.com"], ["WRANGLER_REVOKE_URL", "https://example.com"],
   ].map(([name, value]) => [name!, place, value!, set] as const)))("stops before any call when %s is in %s", async (name, _, value, set) => {
     const instance = new Instance();
     const { status, json } = await instance.json(setUp, { env: set(instance, name, value) });
@@ -519,6 +618,35 @@ describe.concurrent("settings that point Wrangler elsewhere", () => {
     const result = await instance.setup(setUp, { env: { CLOUDFLARE_COMPLIANCE_REGION: "public" } });
     expect(result.status, result.output).toBe(0);
     expect(result.output).not.toContain("secret-token");
+  });
+
+  it.each([
+    'WRANGLER_API_ENVIRONMENT="production" # normal',
+    "WRANGLER_API_ENVIRONMENT=production # normal",
+    "# WRANGLER_API_ENVIRONMENT=staging",
+    'NOTE="first\nWRANGLER_API_ENVIRONMENT=staging\nlast"',
+  ])("accepts the harmless .env line %j", async (line) => {
+    const instance = new Instance();
+    writeFileSync(join(instance.workers, ".env"), `${line}\n`);
+    const result = await instance.setup(["--subdomain", "acme", "--dry-run"]);
+    expect(result.status, result.output).toBe(0);
+  });
+
+  it.each([
+    "WRANGLER_API_ENVIRONMENT=staging # production",
+    "WRANGLER_API_ENVIRONMENT: staging",
+    "WRANGLER_API_ENVIRONMENT: production", // Only Wrangler reads this form, so the readers disagree.
+    'NOTE="never closed\nWRANGLER_API_ENVIRONMENT=staging',
+    "\uFEFFWRANGLER_API_ENVIRONMENT=staging",
+    "WRANGLER_API_ENVIRONMENT=staging\nwrangler_api_environment=production",
+    "WRANGLER_API_ENVIRONMENT=${OTHER:-staging}",
+  ])("refuses the .env line %j", async (line) => {
+    const instance = new Instance();
+    writeFileSync(join(instance.workers, ".env"), `${line}\n`);
+    const { status, json } = await instance.json(["--subdomain", "acme", "--dry-run"]);
+    expect(status).toBe(1);
+    expect(json.error).toContain("WRANGLER_API_ENVIRONMENT");
+    expect(instance.calls).toEqual([]);
   });
 
   it("keeps Wrangler asking about hostnames in use when a CI setting would answer yes", async () => {

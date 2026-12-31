@@ -38,7 +38,8 @@ const step = words[0] === "deploy" ? `deploy ${deployName}`
   : words[0] === "d1" ? words.slice(0, words[1] === "migrations" ? 3 : 2).join(" ")
   : words.slice(0, 2).join(" ");
 appendFileSync(join(root, "calls.ndjson"), `${JSON.stringify({ step, args, account, ci: process.env.CI })}\n`);
-const elsewhere = ["CLOUDFLARE_API_BASE_URL", "CF_API_BASE_URL", "WRANGLER_API_ENVIRONMENT", "CLOUDFLARE_COMPLIANCE_REGION"]
+const elsewhere = ["CLOUDFLARE_API_BASE_URL", "CF_API_BASE_URL", "WRANGLER_API_ENVIRONMENT", "CLOUDFLARE_COMPLIANCE_REGION",
+  "WRANGLER_AUTH_DOMAIN", "WRANGLER_AUTH_URL", "WRANGLER_TOKEN_URL", "WRANGLER_REVOKE_URL"]
   .filter((key) => process.env[key] && !["production", "public"].includes(process.env[key]));
 if (elsewhere.length > 0) appendFileSync(join(root, "elsewhere.txt"), `${step} ${elsewhere}\n`);
 
@@ -73,6 +74,7 @@ if (cloud.meanwhile?.step === step) {
     const path = join(root, `workers/wrangler.${role}.toml`);
     writeFileSync(path, readFileSync(path, "utf8").replace(/^account_id = .*$/m, `account_id = "${cloud.meanwhile.account}"`));
   }
+  if (cloud.meanwhile.append) appendFileSync(join(root, "workers/wrangler.control.toml"), cloud.meanwhile.append);
   save();
 }
 // Database bindings belong to one environment. Names get its suffix.
@@ -102,16 +104,19 @@ switch (step) {
     if (!args.includes("--remote")) fail("expected --remote");
     if (!database) fail("Couldn't find a D1 DB");
     const sql = option("--command");
+    const tables = database.migrations === 0 ? [] : ["d1_migrations", "pages", "api_tokens"];
+    if (database.migrations >= 2) tables.push("assets");
+    if (database.migrations >= 3) tables.push("passkeys");
+    const missing = [...sql.matchAll(/ FROM (\w+)\)/g)].find(([, table]) => !tables.includes(table));
+    if (missing) fail(`no such table: ${missing[1]}: SQLITE_ERROR [code: 7500]`);
     if (sql.startsWith("INSERT INTO owner_links")) {
       database.links.push(sql.match(/VALUES \('([0-9a-f]{64})'/)[1]);
       save();
     } else if (sql.includes("sqlite_master")) {
-      const tables = database.migrations === 0 ? [] : ["d1_migrations", "pages", "api_tokens"];
-      if (database.migrations >= 3) tables.push("passkeys");
       print([{ results: tables.map((table) => ({ name: table })), success: true }]);
     } else {
-      const { migrations, computers, passkeys } = database;
-      print([{ results: [{ migrations, computers, passkeys: sql.includes("FROM passkeys") ? passkeys : 0 }], success: true }]);
+      const { migrations, computers, passkeys, pages = 0, assets = 0 } = database;
+      print([{ results: [{ migrations, computers, passkeys: sql.includes("FROM passkeys") ? passkeys : 0, pages, assets }], success: true }]);
     }
     break;
   }

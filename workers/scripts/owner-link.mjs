@@ -7,7 +7,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
+import * as util from "node:util"; // Old Node versions have no parseEnv.
 
 const workersDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const usage = `Usage: npm run owner-link -- [options]
@@ -39,18 +39,32 @@ export function wranglerPath() {
   return resolve(dirname(manifest), JSON.parse(readFileSync(manifest, "utf8")).bin.wrangler);
 }
 
-// Settings that send Wrangler's calls to another Cloudflare API, each with the
-// value that changes nothing.
+// Settings that send Wrangler's calls, or the Cloudflare sign-in, to another
+// address. Each has the value that changes nothing, if there is one.
 const redirects = {
   CLOUDFLARE_API_BASE_URL: undefined,
   CF_API_BASE_URL: undefined,
   WRANGLER_API_ENVIRONMENT: "production",
   CLOUDFLARE_COMPLIANCE_REGION: "public",
+  WRANGLER_AUTH_DOMAIN: undefined,
+  WRANGLER_AUTH_URL: undefined,
+  WRANGLER_TOKEN_URL: undefined,
+  WRANGLER_REVOKE_URL: undefined,
 };
+
+/** Every value a .env file gives a setting, read the way Wrangler does. The
+ * pattern is the one in dotenv 16.3.1, which Wrangler bundles. It accepts forms
+ * that Node's own reader doesn't, such as NAME: value. */
+function dotenvValues(text, name) {
+  const line = /^\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?$/gm;
+  return [...text.replace(/\r\n?/g, "\n").matchAll(line)]
+    .filter(([, key]) => key.toUpperCase() === name)
+    .map(([, , value = ""]) => value.trim().replace(/^(['"`])([\s\S]*)\1$/, "$2"));
+}
 
 function checkRedirects() {
   const refuse = (name, where) => {
-    throw new Error(`${name} is set in ${where}. It sends Wrangler to another Cloudflare API, which Waymark's setup doesn't support. Remove it, then run this again.`);
+    throw new Error(`${name} is set in ${where}. It can send Wrangler or your Cloudflare sign-in to another address, which Waymark's setup doesn't support. Remove it, then run this again.`);
   };
   for (const [name, harmless] of Object.entries(redirects)) {
     if (process.env[name] !== undefined && process.env[name] !== harmless) refuse(name, "the environment");
@@ -64,10 +78,13 @@ function checkRedirects() {
       if (error.code === "ENOENT") continue;
       throw error;
     }
+    const nodeValues = Object.entries(util.parseEnv(text));
     for (const [name, harmless] of Object.entries(redirects)) {
-      for (const [, value] of text.matchAll(new RegExp(`^\\s*(?:export\\s+)?${name}\\s*[=:](.*)$`, "gim"))) {
-        if (value.trim().replace(/^(["'`])(.*)\1$/, "$2") !== harmless) refuse(name, join(workersDir, file));
-      }
+      const wranglerSees = dotenvValues(text, name);
+      const nodeSees = nodeValues.filter(([key]) => key.toUpperCase() === name).map(([, value]) => value);
+      // If the two readers disagree, one of them missed something.
+      const disagree = (wranglerSees.length > 0) !== (nodeSees.length > 0);
+      if (disagree || [...wranglerSees, ...nodeSees].some((value) => value !== harmless)) refuse(name, join(workersDir, file));
     }
   }
 }
@@ -131,7 +148,7 @@ export function openBrowser(link) {
 }
 
 async function main() {
-  const { values } = parseArgs({
+  const { values } = util.parseArgs({
     options: {
       print: { type: "boolean", default: false },
       config: { type: "string" },

@@ -52,9 +52,9 @@ safe. Git ignores them, because they describe your account.
 ## If it stops
 
 Run the command it prints. Setup looks at what is already there and does what is
-missing. Until you add a passkey or connect a computer, it also deploys both
-Workers again, because a failed deploy can look finished. It never replaces a
-config file or a signing key.
+missing. Until the instance has a passkey, a connected computer, a page or a file,
+it also deploys both Workers again, because a failed deploy can look finished. It
+never replaces a config file or a signing key.
 
 If the account or the configs change while setup waits for your answer, it stops
 and changes nothing. Don't run setup twice at the same time. It checks for a
@@ -114,14 +114,17 @@ the link can become the owner.
 
 With your own hostnames and no terminal, setup also needs `--use-existing`.
 Cloudflare then replaces any DNS record or Worker already on those names without
-asking, so check first that both are unused. In a terminal, Cloudflare's tool
-asks you.
+asking, so check first that nothing else uses them. In a terminal, Cloudflare's
+tool asks you. The plan lists every hostname in your configs, also the old ones
+that redirect after a domain change. Setup stops if it can't read a route.
 
 Setup works on the Workers named in the configs, even if `CLOUDFLARE_ENV` or
-`WRANGLER_CI_OVERRIDE_NAME` is set. It stops if one of these sends Wrangler to
-another Cloudflare API: `CLOUDFLARE_API_BASE_URL`, `CF_API_BASE_URL`,
-`WRANGLER_API_ENVIRONMENT` or `CLOUDFLARE_COMPLIANCE_REGION`. It checks the
-environment, and the `.env` files in `workers/`. `npm run owner-link` does the same.
+`WRANGLER_CI_OVERRIDE_NAME` is set. It stops if one of these could send Wrangler or
+your Cloudflare sign-in to another address: `CLOUDFLARE_API_BASE_URL`,
+`CF_API_BASE_URL`, `WRANGLER_API_ENVIRONMENT`, `CLOUDFLARE_COMPLIANCE_REGION`,
+`WRANGLER_AUTH_DOMAIN`, `WRANGLER_AUTH_URL`, `WRANGLER_TOKEN_URL` or
+`WRANGLER_REVOKE_URL`. It checks the environment, and the `.env` files in
+`workers/`. `npm run owner-link` does the same.
 
 ## Set it up by hand
 

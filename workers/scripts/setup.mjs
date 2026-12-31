@@ -12,7 +12,7 @@ import { stderr, stdin, stdout } from "node:process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs, stripVTControlCharacters } from "node:util";
-import { checkHost, checkMatching, isWorkersDev, newHosts, planFiles, readExisting, writeFiles } from "./configure.mjs";
+import { checkHost, checkMatching, customDomains, isWorkersDev, newHosts, planFiles, readExisting, writeFiles } from "./configure.mjs";
 import { createOwnerLink, hasScreen, openBrowser, wranglerCommand, wranglerPath } from "./owner-link.mjs";
 
 const workersDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -254,7 +254,7 @@ async function query(sql, role) {
 async function countRows(role) {
   const tables = new Set((await query("SELECT name FROM sqlite_master WHERE type = 'table'", role)).map((row) => row.name));
   const count = (table) => (tables.has(table) ? `(SELECT COUNT(*) FROM ${table})` : "0");
-  const [rows] = await query(`SELECT ${count("d1_migrations")} AS migrations, ${count("api_tokens")} AS computers, ${count("passkeys")} AS passkeys`, role);
+  const [rows] = await query(`SELECT ${count("d1_migrations")} AS migrations, ${count("api_tokens")} AS computers, ${count("passkeys")} AS passkeys, ${count("pages")} AS pages, ${count("assets")} AS assets`, role);
   return rows;
 }
 
@@ -322,7 +322,7 @@ async function look() {
   const [control, content] = await Promise.all(roles.map((role) => inspectWorker(names[role])));
   const found = databases.find((entry) => (config ? entry.uuid === config.databaseId : entry.name === databaseName));
   const database = found && { uuid: found.uuid, name: found.name, created_at: found.created_at };
-  const rows = database && config ? await countRows(configs.control ? "control" : "content") : { migrations: 0, computers: 0, passkeys: 0 };
+  const rows = database && config ? await countRows(configs.control ? "control" : "content") : { migrations: 0 };
   return { configs, names, database, control, content, rows };
 }
 
@@ -352,7 +352,7 @@ async function makePlan(account) {
   // Before anyone uses the instance, a rerun deploys both Workers again. A failed
   // deploy can leave live code without its schedule or address, and nothing
   // Wrangler shows would tell.
-  const inUse = rows.computers + rows.passkeys > 0;
+  const inUse = Boolean(rows.computers || rows.passkeys || rows.pages || rows.assets);
   const needsDeploy = (worker) => !inUse || !ours(worker) || moved(worker);
   const plan = {
     state, hosts, names, config, database,
@@ -384,9 +384,14 @@ async function makePlan(account) {
   if (plan.key) steps.push(`Create a random signing key and store it in ${names.control}`);
   if (plan.control) steps.push(`Deploy the Worker ${names.control} to https://${hosts.controlHost}`);
   if (plan.content) steps.push(`Deploy the Worker ${names.content} to https://${hosts.pagesHost}`);
-  const ownHosts = [hosts.controlHost, hosts.pagesHost].filter((host) => !isWorkersDev(host));
-  const deploysOwnHosts = ownHosts.length > 0 && (plan.control || plan.content);
-  if (deploysOwnHosts) steps.push(`Create DNS records and certificates for ${ownHosts.join(" and ")}`);
+  // A config can hold more than its own address, such as redirects from old ones.
+  const domainsOf = (role, host) => {
+    if (!plan[role]) return [];
+    return configs[role] ? customDomains(configs[role].text, configPath(role)) : [host].filter((name) => !isWorkersDev(name));
+  };
+  plan.domains = { control: domainsOf("control", hosts.controlHost), content: domainsOf("content", hosts.pagesHost) };
+  const claimed = [...plan.domains.control, ...plan.domains.content];
+  if (claimed.length > 0) steps.push(`Point these hostnames at the Workers, with DNS records and certificates: ${claimed.join(", ")}`);
 
   const needsYes = [];
   if (database && !config) {
@@ -399,9 +404,9 @@ async function makePlan(account) {
   }
   // Without a terminal, Wrangler takes over a hostname that is in use. With
   // one, it names the current user of the hostname and asks.
-  plan.wranglerAsks = deploysOwnHosts && interactive;
-  if (deploysOwnHosts && !interactive) {
-    needsYes.push(`Without a terminal, Cloudflare replaces any DNS record or Worker already on ${ownHosts.join(" or ")}, and setup can't check for one. Make sure both are unused.`);
+  plan.wranglerAsks = claimed.length > 0 && interactive;
+  if (claimed.length > 0 && !interactive) {
+    needsYes.push(`Without a terminal, Cloudflare replaces any DNS record or Worker already on these hostnames, and setup can't check for one: ${claimed.join(", ")}. Make sure nothing else uses them.`);
   }
   plan.needsYes = needsYes;
   return plan;
@@ -434,12 +439,14 @@ async function getPermission(plan) {
 }
 
 /** Stops if a config no longer describes the instance this run is about. */
-async function checkConfigs({ names, database, hosts }) {
+async function checkConfigs(plan) {
+  const { names, database, hosts } = plan;
   const configs = await readConfigs().catch(() => ({})); // Unreadable counts as changed.
   for (const role of roles) {
     const { name, accountId = result.account.id, databaseId, pagesHost, controlHost } = configs[role] ?? {};
     if (name !== names[role] || accountId !== result.account.id || databaseId !== database.uuid ||
-      pagesHost !== hosts.pagesHost || controlHost !== hosts.controlHost) {
+      pagesHost !== hosts.pagesHost || controlHost !== hosts.controlHost ||
+      (plan[role] && String(customDomains(configs[role].text, configPath(role))) !== String(plan.domains[role]))) {
       throw new SetupError(`The configs in ${workersDir} changed while setup ran, and at least one now describes another account, database, Worker or address. Setup stopped before using them. Check both files, then run setup again.`, freshStart());
     }
   }
