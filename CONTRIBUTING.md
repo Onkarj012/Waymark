@@ -17,7 +17,7 @@ to sign.
 
 ## Set up
 
-You need Go 1.25 or newer, and Node.js 24 for `workers/`.
+You need Go 1.26 or newer, and Node.js 24 for `workers/`.
 
 ```bash
 git clone https://github.com/Onkarj012/Waymark.git

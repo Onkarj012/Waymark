@@ -24,9 +24,19 @@
   problems, plus a roadmap, a code of conduct, and issue and PR templates.
 - A tag-triggered draft release pipeline for CLI archives on Linux, macOS, and
   Windows, amd64 and arm64, with bundled skill files, checksums, and provenance.
+- Passkey sign-in for the owner. Add, list, and remove passkeys at
+  `/admin/passkeys`. They work only on the exact control address.
+- One-time owner links for first setup and lost access. `npm run owner-link` makes
+  one on Cloudflare and `server owner-link` does it for Docker and the Go server.
+  A link works once, within 10 minutes.
 
 ### Changed
 
+- The admin passcode stops working as a sign-in once you add a passkey. Keep
+  `WAYMARK_ADMIN_PASSCODE` set, because it still signs sessions. Connected devices
+  and signed-in browsers carry over.
+- `configure` warns that passkeys stop working when the control address changes.
+- Building from source needs Go 1.26.
 - New logo. The favicon follows the light or dark setting.
 - New pages require a complete raw HTML document. Validation checks structure
   and permits Tailwind-only pages, linked CSS, CDN scripts, and WebGL without
@@ -50,6 +60,10 @@
 
 ### Security
 
+- The Go server keeps rate limits in its database, as the Workers do. Both count
+  IPv6 visitors by /64 network.
+- Control pages allow one script, served from the control address. Inline and
+  third-party scripts stay blocked.
 - Device tokens remain scoped, expiring, revocable, and bound to the control
   origin. The CLI refuses credential forwarding through redirects and
   non-loopback plain HTTP, and identifies itself with a User-Agent.
@@ -64,8 +78,8 @@ then follow this order:
 
 1. Pause writers and back up the complete database state and deployment configs.
 2. For Workers, check out the new server release and run `npm ci`. Apply
-   `npm run d1:migrate:remote` before deploying. Existing deployments need
-   `0002_assets.sql`; first deployments also apply `0001_init.sql`.
+   `npm run d1:migrate:remote` before deploying. This applies
+   `0002_assets.sql` and `0003_passkeys.sql`. Without them, uploads and sign-in fail.
 3. Deploy both Workers, control then content, and verify health and existing
    pages. For Go, replace and start the server on the backed-up SQLite volume;
    migrations run at startup. Opt in to forwarded IPs explicitly if required.

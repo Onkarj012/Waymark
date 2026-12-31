@@ -3,7 +3,6 @@ import { createFakeD1, type FakeD1 } from "./fake-d1";
 import {
   adminSessionByHash,
   apiTokenByHash,
-  authenticateAdminSession,
   createAdminSession,
   createDeviceAuthorization,
   createPage,
@@ -22,8 +21,9 @@ import {
   revokeApiToken,
   savePage,
   touchApiToken,
+  signInWithPasscode,
 } from "../src/store";
-import { NotFoundError, type APIToken, type DeviceAuthorization, type Page } from "../src/types";
+import { NotFoundError, type APIToken, type D1Like, type D1PreparedLike, type DeviceAuthorization, type Page } from "../src/types";
 import { rateLimitAllow } from "../src/ratelimit";
 
 let db: FakeD1;
@@ -230,6 +230,32 @@ describe("device authorizations", () => {
     expect(await apiTokenByHash(db, "loser-hash", nowIso())).toBeNull();
   });
 
+  it("poll: two polls that both saw the approval issue one token, without relying on changes()", async () => {
+    const grant = makeGrant({ id: "both-grant", deviceCodeHash: "both-code", userCodeHash: "both-user" });
+    await createDeviceAuthorization(db, grant, 5, 50);
+    await decideDeviceAuthorization(db, grant.userCodeHash, "approved", nowIso());
+    const poll = (via: D1Like, id: string) =>
+      pollDeviceAuthorization(via, grant.deviceCodeHash, grant.deviceSecretHash, nowIso(), makeToken({ id, tokenHash: id }));
+    // A D1 where changes() doesn't carry over from one statement to the next.
+    const forgetful: D1Like = {
+      prepare: (query) => db.prepare(query),
+      batch: async <T>(statements: D1PreparedLike[]) => {
+        const results = await db.batch<T>(statements.flatMap((s) => [s, db.prepare("DELETE FROM passkeys WHERE 0")]));
+        return results.filter((_, i) => i % 2 === 0);
+      },
+    };
+    // The late poll reads the approved grant, then the other one runs first.
+    const late: D1Like = {
+      prepare: (query) => db.prepare(query),
+      batch: async <T>(statements: D1PreparedLike[]) => {
+        expect((await poll(forgetful, "first")).kind).toBe("issued");
+        return forgetful.batch<T>(statements);
+      },
+    };
+    expect((await poll(late, "late")).kind).toBe("consumed");
+    expect((await listApiTokens(db)).map((t) => t.id)).toEqual(["first"]);
+  });
+
   it("poll: denied and expired grants report their terminal state", async () => {
     const denied = makeGrant({ id: "denied", deviceCodeHash: "denied-code", userCodeHash: "denied-user" });
     await createDeviceAuthorization(db, denied, 5, 50);
@@ -311,46 +337,46 @@ describe("api tokens", () => {
 describe("admin sessions", () => {
   it("creates, authenticates, and deletes a session", async () => {
     const now = nowIso();
-    const outcome = await createAdminSession(db, {
+    await createAdminSession(db, {
       id: "s1",
       sessionHash: "hash-s1",
       authenticated: false,
       createdAt: now,
       expiresAt: new Date(Date.now() + 900_000).toISOString(),
     });
-    expect(outcome.kind).toBe("created");
-
     const found = await adminSessionByHash(db, "hash-s1", now);
     expect(found?.authenticated).toBe(false);
 
-    await authenticateAdminSession(db, "s1", new Date(Date.now() + 3600_000).toISOString());
-    const authed = await adminSessionByHash(db, "hash-s1", now);
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    await signInWithPasscode(db, { sessionId: "s1", oldHash: "hash-s1", newHash: "hash-s2", expiresAt });
+    const authed = await adminSessionByHash(db, "hash-s2", now);
     expect(authed?.authenticated).toBe(true);
 
     await deleteAdminSession(db, "s1");
-    expect(await adminSessionByHash(db, "hash-s1", now)).toBeNull();
+    expect(await adminSessionByHash(db, "hash-s2", now)).toBeNull();
   });
 
-  it("enforces the max concurrent session cap", async () => {
+  it("keeps the newest anonymous sessions at the cap", async () => {
     const now = nowIso();
     for (let i = 0; i < 256; i++) {
-      const outcome = await createAdminSession(db, {
+      await createAdminSession(db, {
         id: `session-${i}`,
         sessionHash: `hash-${i}`,
         authenticated: false,
         createdAt: now,
         expiresAt: new Date(Date.now() + 900_000).toISOString(),
       });
-      expect(outcome.kind).toBe("created");
     }
-    const overflow = await createAdminSession(db, {
+    await createAdminSession(db, {
       id: "session-overflow",
       sessionHash: "hash-overflow",
       authenticated: false,
       createdAt: now,
       expiresAt: new Date(Date.now() + 900_000).toISOString(),
     });
-    expect(overflow.kind).toBe("limit_reached");
+    expect(await adminSessionByHash(db, "hash-overflow", now)).not.toBeNull();
+    expect(await adminSessionByHash(db, "hash-1", now)).not.toBeNull();
+    expect(await adminSessionByHash(db, "hash-0", now)).toBeNull();
   });
 });
 

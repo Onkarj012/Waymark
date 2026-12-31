@@ -1,10 +1,7 @@
 -- Waymark D1 schema. Equivalent to internal/store/store.go's migrate() and
 -- internal/store/auth.go's tables in the Go server. Column names, types, and
 -- indexes are kept 1:1 with the Go SQLite schema so the two backends stay
--- swappable. The only addition is `rate_limits`, needed because Cloudflare
--- Workers isolates do not share the in-memory rate limiter the Go server
--- uses; D1 gives the edge-distributed equivalent (see AGENTS notes in
--- docs/self-hosting/cloudflare-workers.md).
+-- swappable.
 
 CREATE TABLE IF NOT EXISTS pages (
   id         TEXT PRIMARY KEY,
@@ -65,9 +62,7 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_hash ON admin_sessions(session_hash);
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at);
 
--- Workers-only addition: a D1-backed sliding-window rate limiter. The Go
--- server keeps this in an in-process map; Workers isolates are ephemeral and
--- not memory-shared across the edge, so the counters live in D1 instead.
+-- Fixed-window request counters.
 CREATE TABLE IF NOT EXISTS rate_limits (
   key          TEXT PRIMARY KEY,
   window_start TEXT NOT NULL,

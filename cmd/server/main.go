@@ -1,8 +1,9 @@
-// Command server runs the Waymark HTTP service.
+// Command server runs the Waymark HTTP service. "server owner-link" makes a
+// one-time link that signs a browser in as the owner.
 //
 // Configuration (environment variables):
 //
-//	WAYMARK_ADMIN_PASSCODE owner secret for browser approval
+//	WAYMARK_ADMIN_PASSCODE signing key; also signs the owner in until the first passkey exists
 //	WAYMARK_TOKEN_TTL_DAYS  (default 90, range 1..365)
 //	WAYMARK_TRUST_FORWARDED_IP trust X-Real-IP for rate-limit keying only when "true"
 //	DB_PATH                  SQLite file path        (default ./waymark.db)
@@ -28,6 +29,16 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if os.Args[1] != "owner-link" {
+			log.Fatalf("unknown command %q: run server alone, or server owner-link", os.Args[1])
+		}
+		if err := ownerLink(os.Args[2:], os.Stdout, openBrowser); err != nil {
+			log.Fatalf("owner-link: %v", err)
+		}
+		return
+	}
+
 	dbPath := getenv("DB_PATH", "./waymark.db")
 	port := getenv("PORT", "8080")
 	tokenTTLDays, err := parseIntEnv("WAYMARK_TOKEN_TTL_DAYS", 90)
@@ -103,6 +114,12 @@ func sweepExpired(ctx context.Context, st *store.Store, every time.Duration) {
 			log.Printf("auth expiry sweep: %v", err)
 		} else if n > 0 {
 			log.Printf("auth expiry sweep: removed %d record(s)", n)
+		}
+		// Every window is far shorter than a day.
+		if n, err := st.PruneRateLimits(time.Now().Add(-24 * time.Hour)); err != nil {
+			log.Printf("rate-limit sweep: %v", err)
+		} else if n > 0 {
+			log.Printf("rate-limit sweep: removed %d bucket(s)", n)
 		}
 	}
 	sweep() // run once at startup

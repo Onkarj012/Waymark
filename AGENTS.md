@@ -35,7 +35,7 @@ Pieces:
 ## Data flow
 
 ```
-owner browser ──▶ control origin /activate ──▶ scoped device token
+owner browser ──▶ passkey or owner link ──▶ control origin /activate ──▶ scoped device token
                                                      │
 agent uploads local files ──▶ waymark asset upload ──▶ control origin /api/assets ──▶ server
 agent writes complete HTML ──▶ waymark create ──▶ control origin /api/pages ──▶ server
@@ -59,6 +59,7 @@ HTML converts it atomically to raw.
 | Path | What |
 |---|---|
 | `cmd/server/main.go` | server entrypoint: config, expiry sweeper, graceful shutdown |
+| `cmd/server/owner_link.go` | `server owner-link`: makes a one-time owner link in the server's database |
 | `cmd/waymark/main.go` | CLI commands (`create`/`list`/`get`/`update`/`delete`/`login`/…) |
 | `cmd/waymark/asset.go` | `waymark asset upload/list/get/delete` |
 | `cmd/waymark/config.go` | CLI token storage and server/token resolution |
@@ -68,6 +69,11 @@ HTML converts it atomically to raw.
 | `internal/store/assets.go` | asset persistence (bytes inline as BLOB) + expiry sweep |
 | `internal/web/server.go` | host gating, scoped auth, legacy themed rendering, JSON handlers |
 | `internal/web/assets.go` | asset API handlers and public serving (ranges, CORS, sandbox CSP) |
+| `internal/web/admin.go` | owner pages: sign-in, device approval, device tokens, control CSP |
+| `internal/web/passkeys.go` | passkey sign-in and management, one-time owner links |
+| `internal/web/sign-in.js` | the only script on control pages; the Workers port embeds this same file |
+| `internal/store/passkeys.go` | passkeys, single-use challenges, owner-link hashes |
+| `internal/store/ratelimit.go` | request limits; `workers/src/ratelimit.ts` runs the same statement |
 | `internal/web/id.go` | unguessable base62 page IDs (crypto/rand) |
 | `theme/theme.css` | **the** house stylesheet (source of truth) |
 | `theme/theme.go` | embeds `theme.css` and `favicon.svg` |
@@ -138,13 +144,15 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
 
 ## Conventions & invariants — read before changing things
 
-- **Standard library first.** The server uses only stdlib + `modernc.org/sqlite`.
+- **Standard library first.** The server uses only stdlib, `modernc.org/sqlite`,
+  and `go-webauthn/webauthn` for passkeys. The Workers port's one runtime
+  dependency is `@simplewebauthn/server`.
   The CLI uses only the standard library.
 - **`modernc.org/sqlite` is pure Go on purpose.** Do **not** swap in
   `mattn/go-sqlite3` — it needs cgo and would break the `CGO_ENABLED=0` static
   Docker build.
-- **The `go` directive is `1.25`.** The Dockerfile build image must be at least
-  that version (`golang:1.25-alpine`). If a dependency bumps it, bump the image
+- **The `go` directive is `1.26`**, which `go-webauthn` needs. The Dockerfile build image must be at least
+  that version (`golang:1.26-alpine`). If a dependency bumps it, bump the image
   too.
 - **New writes are raw-only.** Create requires `raw:true` and a complete
   document (doctype, html, head, viewport meta, title, body). House-theme
@@ -174,6 +182,18 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
 - **Auth uses scoped device tokens.** The control origin hosts APIs, owner
   sessions, approval, and revocation; the content origin hosts `/p/{id}`,
   `/a/{id}/{name}`, and `/theme.css`. Both origins and the admin passcode are required at startup.
+- **Owner sign-in is passkey or owner link.** The RP ID is the exact control
+  hostname, and user verification is required. The passcode signs in only while no
+  passkey exists, checked on the server. `WAYMARK_ADMIN_PASSCODE` stays the HMAC
+  key, so don't rename it. The last working passkey can't be removed.
+- **Limits and one-time claims check inside the write.** In the Workers port, put
+  the condition in the `INSERT`, `UPDATE`, or `db.batch()`, never in an earlier
+  `SELECT`. Every sign-in goes through `signIn` in the store, which also replaces
+  the session secret.
+- **Owner links are spent by POST, never by GET**, so link previews can't use one
+  up. The secret stays after `#` and only its hash is stored.
+- **Control pages run one script**, `/admin/sign-in.js`, allowed by its full URL in
+  the CSP. No inline script, no third-party script, no front-end build step.
 - **CLI credentials** are saved by device login to
   `~/.config/waymark/config.json` (mode `0600`). The server URL resolves
   by **flag → env → config**; tokens resolve by **environment token → saved
@@ -207,8 +227,8 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
 
 - Don't commit secrets. `.env` and the SQLite files (`*.db`, `-wal`, `-shm`) are
   gitignored; the CLI's `config.json` lives outside the repo.
-- Upgrading a Workers deployment that predates assets needs
-  `npm run d1:migrate:remote` (applies `0002_assets.sql`) before deploying.
+- Upgrading a Workers deployment needs `npm run d1:migrate:remote` before
+  deploying. `0002_assets.sql` adds assets and `0003_passkeys.sql` adds sign-in.
 - SQLite uses WAL mode. Back up the complete database state during a write
   pause instead of copying only the main `.db` file.
 

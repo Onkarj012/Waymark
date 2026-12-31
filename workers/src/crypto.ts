@@ -10,13 +10,13 @@ function toHex(bytes: ArrayBuffer): string {
     .join("");
 }
 
-function base64Url(bytes: Uint8Array): string {
+export function base64UrlEncode(bytes: Uint8Array): string {
   let binary = "";
   for (const b of bytes) binary += String.fromCharCode(b);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function base64UrlDecode(value: string): Uint8Array | null {
+export function base64UrlDecode(value: string): Uint8Array<ArrayBuffer> | null {
   try {
     const padded = value.replace(/-/g, "+").replace(/_/g, "/");
     const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
@@ -80,7 +80,7 @@ export function constantTimeHexEqual(want: string, got: string): boolean {
 export function randomBase64Url(size: number): string {
   const bytes = new Uint8Array(size);
   crypto.getRandomValues(bytes);
-  return base64Url(bytes);
+  return base64UrlEncode(bytes);
 }
 
 /** Returns the byte length of a base64url string without allocating, or -1 if invalid. */

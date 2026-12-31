@@ -104,6 +104,11 @@ waymark login --server https://pages.example.com
 waymark doctor
 ```
 
+Sign in with the passcode, or run
+`docker compose exec waymark /app/server owner-link` for a one-time link. Then add
+a passkey at `/admin/passkeys` on the control address. After that, the passcode no
+longer signs you in.
+
 Both health checks must return 200. The two wrong-origin requests must return
 421. Approve the device through the control-origin browser UI. Publish an
 approved one-day smoke page and confirm it opens on the content origin.

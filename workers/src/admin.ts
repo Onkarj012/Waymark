@@ -20,16 +20,17 @@ import { requestSource } from "./auth";
 import { rateLimitAllow } from "./ratelimit";
 import {
   adminSessionByHash,
-  authenticateAdminSession,
   createAdminSession,
   deleteAdminSession,
   deviceAuthorizationByUserCode,
   decideDeviceAuthorization,
   listApiTokens,
+  listPasskeys,
   nowIso,
   revokeApiToken,
+  signInWithPasscode,
 } from "./store";
-import { NotFoundError, type AdminSession, type APIToken, type D1Like, type DeviceAuthorization } from "./types";
+import { NotFoundError, type AdminSession, type APIToken, type D1Like, type DeviceAuthorization, type SignIn } from "./types";
 
 export const PRE_AUTH_SESSION_LIFETIME_SECONDS = 15 * 60;
 export const ADMIN_SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
@@ -38,13 +39,20 @@ export interface AdminCtx {
   db: D1Like;
   adminPasscode: string;
   controlUrl: string;
+  /** The exact control hostname that passkeys are bound to. */
+  rpId: string;
   secureCookie: boolean;
   trustForwardedIp: boolean;
 }
 
 // --- headers / cookies -------------------------------------------------------
 
-export function controlSecurityHeaders(): Record<string, string> {
+export const SIGN_IN_SCRIPT_PATH = "/admin/sign-in.js";
+
+/** Only the outermost response knows the control origin, so it alone allows the
+ * one script. Without an origin, no script may run. */
+export function controlSecurityHeaders(controlUrl?: string): Record<string, string> {
+  const script = controlUrl ? `script-src ${controlUrl}${SIGN_IN_SCRIPT_PATH}; connect-src 'self'; ` : "";
   return {
     "Cache-Control": "no-store",
     // Chrome serializes same-origin form submissions with Origin: null under
@@ -52,7 +60,7 @@ export function controlSecurityHeaders(): Record<string, string> {
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
-      "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      `default-src 'none'; ${script}style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   };
 }
 
@@ -80,7 +88,7 @@ function clearAdminCookieHeader(ctx: AdminCtx): string {
   });
 }
 
-async function csrfToken(ctx: AdminCtx, raw: string): Promise<string> {
+export async function csrfToken(ctx: AdminCtx, raw: string): Promise<string> {
   return hashLowEntropy(ctx.adminPasscode, `csrf:${raw}`);
 }
 
@@ -94,12 +102,12 @@ function validOrigin(ctx: AdminCtx, request: Request): boolean {
 
 // --- session lookup -----------------------------------------------------------
 
-interface SessionLookup {
+export interface SessionLookup {
   session: AdminSession;
   raw: string;
 }
 
-async function currentAdminSession(ctx: AdminCtx, request: Request, now: string): Promise<SessionLookup | null> {
+export async function currentAdminSession(ctx: AdminCtx, request: Request, now: string): Promise<SessionLookup | null> {
   const raw = getCookie(request, adminCookieName(ctx.secureCookie));
   if (!raw) return null;
   const session = await adminSessionByHash(ctx.db, await hashLowEntropy(ctx.adminPasscode, raw), now);
@@ -113,7 +121,7 @@ async function ensureAdminSession(
   ctx: AdminCtx,
   request: Request,
   now: string,
-): Promise<{ raw: string; setCookie?: string } | { limitReached: true }> {
+): Promise<{ raw: string; setCookie?: string }> {
   const existing = await currentAdminSession(ctx, request, now);
   if (existing) return { raw: existing.raw };
 
@@ -126,24 +134,43 @@ async function ensureAdminSession(
     createdAt: now,
     expiresAt: new Date(new Date(now).getTime() + PRE_AUTH_SESSION_LIFETIME_SECONDS * 1000).toISOString(),
   };
-  const outcome = await createAdminSession(ctx.db, session);
-  if (outcome.kind === "limit_reached") return { limitReached: true };
+  await createAdminSession(ctx.db, session);
   return { raw, setCookie: setAdminCookieHeader(ctx, raw, PRE_AUTH_SESSION_LIFETIME_SECONDS) };
 }
 
-/** Session + origin + CSRF validation for state-changing admin form posts.
- * Mirrors validatedAdminSession() in admin.go. */
-async function validatedAdminSession(
+export const EXPIRED_PAGE = "This page has expired. Go back, reload the page, and try again.";
+
+/** Checks the form, origin, session, and CSRF token of a POST. A slow body can
+ * outlast a session, link, or code, so the clock is read only after it arrives.
+ * Mirrors postSession() in passkeys.go. */
+export async function postSession(
   ctx: AdminCtx,
   request: Request,
-  form: URLSearchParams,
-  now: string,
-): Promise<AdminSession | null> {
+): Promise<Response | (SessionLookup & { form: URLSearchParams; now: string })> {
+  const refuse = (status: number, message: string) =>
+    new Response(message, { status, headers: controlSecurityHeaders() });
+  const form = await parseAdminForm(request);
+  if (!form) return refuse(400, "invalid form");
+  if (!validOrigin(ctx, request)) return refuse(403, "invalid origin");
+  const now = nowIso();
   const lookup = await currentAdminSession(ctx, request, now);
-  if (!lookup) return null;
-  if (!validOrigin(ctx, request)) return null;
-  if (!(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) return null;
-  return lookup.session;
+  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) return refuse(403, EXPIRED_PAGE);
+  return { ...lookup, form, now };
+}
+
+/** Prepares a new secret for a session that is about to sign in, and the cookie
+ * to send once it has. */
+export async function newSignIn(ctx: AdminCtx, session: AdminSession): Promise<{ signIn: SignIn; setCookie: string }> {
+  const raw = randomBase64Url(32);
+  return {
+    signIn: {
+      sessionId: session.id,
+      oldHash: session.sessionHash,
+      newHash: await hashLowEntropy(ctx.adminPasscode, raw),
+      expiresAt: new Date(Date.now() + ADMIN_SESSION_LIFETIME_SECONDS * 1000).toISOString(),
+    },
+    setCookie: setAdminCookieHeader(ctx, raw, ADMIN_SESSION_LIFETIME_SECONDS),
+  };
 }
 
 // --- form parsing ---------------------------------------------------------------
@@ -184,28 +211,69 @@ export function sanitizeNext(value: string): string {
 
 // --- templates ------------------------------------------------------------------
 
-function pageShell(title: string, content: string): string {
+export function pageShell(title: string, content: string): string {
   return (
     `<!doctype html>\n` +
     `<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n` +
-    `<title>${escapeHtml(title)} - Waymark</title><link rel="stylesheet" href="/admin/style.css"><link rel="icon" href="/favicon.svg" type="image/svg+xml"></head>\n` +
+    `<title>${escapeHtml(title)} - Waymark</title><link rel="stylesheet" href="/admin/style.css"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><script src="${SIGN_IN_SCRIPT_PATH}" defer></script></head>\n` +
     `<body><main><header><a href="/admin/tokens">Waymark</a><span>Control</span></header>${content}</main></body></html>`
   );
 }
 
 export const ADMIN_CSS =
-  `:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif}body{margin:0;background:#f5f6f7;color:#17191c}main{max-width:42rem;margin:3rem auto;padding:0 1rem}header{display:flex;justify-content:space-between;margin-bottom:2rem}section{background:#fff;border:1px solid #dfe2e5;border-radius:6px;padding:1.5rem;margin-bottom:1rem}label{display:block;font-weight:600;margin:.75rem 0 .25rem}input{box-sizing:border-box;width:100%;padding:.65rem;border:1px solid #a9afb5;border-radius:4px}button{padding:.65rem 1rem;border:0;border-radius:4px;background:#1769aa;color:#fff;font-weight:600;cursor:pointer}.danger{background:#a62b2b}.actions{display:flex;gap:.75rem;margin-top:1rem}.muted{color:#687078;font-size:.9rem}code{font-family:ui-monospace,monospace}@media(prefers-color-scheme:dark){body{background:#111315;color:#e8eaed}section{background:#191c1f;border-color:#34393e}input{background:#111315;color:#fff;border-color:#596169}a{color:#77bdf2}.muted{color:#aab0b6}}`;
+  `:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif}body{margin:0;background:#f5f6f7;color:#17191c}main{max-width:42rem;margin:3rem auto;padding:0 1rem}header{display:flex;justify-content:space-between;margin-bottom:2rem}section{background:#fff;border:1px solid #dfe2e5;border-radius:6px;padding:1.5rem;margin-bottom:1rem}label{display:block;font-weight:600;margin:.75rem 0 .25rem}input{box-sizing:border-box;width:100%;padding:.65rem;border:1px solid #a9afb5;border-radius:4px}button{padding:.65rem 1rem;border:0;border-radius:4px;background:#1769aa;color:#fff;font-weight:600;cursor:pointer}.danger{background:#a62b2b}button:disabled{opacity:.6;cursor:default}h2{font-size:1.15rem}section>:first-child{margin-top:0}section>:last-child{margin-bottom:0}[role=alert]{color:#a62b2b;font-weight:600}.actions{display:flex;gap:.75rem;margin-top:1rem}.muted{color:#687078;font-size:.9rem}code{font-family:ui-monospace,monospace;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){body{background:#111315;color:#e8eaed}section{background:#191c1f;border-color:#34393e}input{background:#111315;color:#fff;border-color:#596169}a{color:#77bdf2}.muted{color:#aab0b6}[role=alert]{color:#f2a09a}}`;
 
-function loginContent(next: string, csrf: string, error?: string): string {
+export const SCRIPT_NOTE = `<noscript><p>Passkeys need JavaScript. Turn it on for this page.</p></noscript>`;
+export const OWNER_LINK_COMMAND =
+  `<p>Run this in the <code>workers</code> folder you deploy Waymark from:</p><p><code>npm run owner-link</code></p>`;
+
+export function alertContent(error: string): string {
+  return `<p role="alert"${error ? "" : " hidden"}>${escapeHtml(error)}</p>`;
+}
+
+export function signOutForm(csrf: string): string {
   return (
-    `<section><h1>Owner sign in</h1>` +
-    (error ? `<p role="alert">${escapeHtml(error)}</p>` : "") +
-    `<form method="post" action="/admin/login">` +
+    `<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
+    `<button type="submit">Sign out</button></form>`
+  );
+}
+
+function loginContent(next: string, csrf: string, hasPasskeys: boolean, error: string): string {
+  const hidden =
     `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-    `<input type="hidden" name="next" value="${escapeHtml(next)}">` +
-    `<label for="passcode">Admin passcode</label>` +
-    `<input id="passcode" name="passcode" type="password" required autofocus autocomplete="current-password">` +
-    `<div class="actions"><button type="submit">Sign in</button></div></form></section>`
+    `<input type="hidden" name="next" value="${escapeHtml(next)}">`;
+  const form = hasPasskeys
+    ? `<form method="post" action="/admin/login/passkey" data-passkey="get" data-options="/admin/login/passkey/options">` +
+      `${hidden}<input type="hidden" name="credential">` +
+      `<div class="actions"><button type="submit" autofocus>Sign in with a passkey</button></div></form>${SCRIPT_NOTE}`
+    : `<form method="post" action="/admin/login">${hidden}` +
+      `<label for="passcode">Admin passcode</label>` +
+      `<input id="passcode" name="passcode" type="password" required autofocus autocomplete="current-password">` +
+      `<div class="actions"><button type="submit">Sign in</button></div></form>` +
+      `<p class="muted">After you add a passkey, the passcode stops working here.</p>`;
+  return (
+    `<section><h1>Owner sign in</h1>${alertContent(error)}${form}</section>` +
+    `<section><h2>${hasPasskeys ? "No passkey with you?" : "No passcode?"}</h2>` +
+    `<p>A one-time owner link signs you in too.</p>${OWNER_LINK_COMMAND}` +
+    `<p>The link works once and expires after 10 minutes.</p></section>`
+  );
+}
+
+export async function loginPage(
+  ctx: AdminCtx,
+  status: number,
+  raw: string,
+  next: string,
+  error = "",
+  setCookie?: string,
+): Promise<Response> {
+  const hasPasskeys = (await listPasskeys(ctx.db)).length > 0;
+  const headers = controlSecurityHeaders();
+  if (setCookie) headers["Set-Cookie"] = setCookie;
+  return htmlResponse(
+    status,
+    pageShell("Sign in", loginContent(next, await csrfToken(ctx, raw), hasPasskeys, error)),
+    headers,
   );
 }
 
@@ -263,12 +331,11 @@ function tokensContent(tokens: APIToken[], csrf: string): string {
     : `<p>No device tokens have been issued.</p>`;
   return (
     `<section><h1>Device tokens</h1>${items}</section>` +
-    `<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-    `<button type="submit">Sign out</button></form>`
+    `<p><a href="/admin/passkeys">Passkeys</a></p>${signOutForm(csrf)}`
   );
 }
 
-function htmlResponse(status: number, body: string, headers?: HeadersInit): Response {
+export function htmlResponse(status: number, body: string, headers?: HeadersInit): Response {
   return new Response(body, {
     status,
     headers: { "Content-Type": "text/html; charset=utf-8", ...headers },
@@ -283,11 +350,13 @@ export async function handleAdminCSS(): Promise<Response> {
   });
 }
 
-export async function handleAdminLogin(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const url = new URL(request.url);
-  const next = sanitizeNext(url.searchParams.get("next") ?? "");
-
+/** Returns the browser's session, or starts a short one that only carries CSRF
+ * protection until the owner signs in. */
+export async function anonymousSession(
+  ctx: AdminCtx,
+  request: Request,
+  now: string,
+): Promise<Response | { raw: string; setCookie?: string }> {
   const existing = await currentAdminSession(ctx, request, now);
   if (!existing) {
     const { sourceKey } = await requestSource(request, ctx.adminPasscode, ctx.trustForwardedIp);
@@ -295,52 +364,44 @@ export async function handleAdminLogin(ctx: AdminCtx, request: Request): Promise
       return new Response("too many session requests", { status: 429, headers: controlSecurityHeaders() });
     }
   }
+  return ensureAdminSession(ctx, request, now);
+}
 
-  const ensured = await ensureAdminSession(ctx, request, now);
-  if ("limitReached" in ensured) {
-    return new Response("too many active sessions", { status: 429, headers: controlSecurityHeaders() });
-  }
-  const csrf = await csrfToken(ctx, ensured.raw);
-  const headers: Record<string, string> = { ...controlSecurityHeaders() };
-  if (ensured.setCookie) headers["Set-Cookie"] = ensured.setCookie;
-  return htmlResponse(200, pageShell("Sign in", loginContent(next, csrf)), headers);
+export async function handleAdminLogin(ctx: AdminCtx, request: Request): Promise<Response> {
+  const next = sanitizeNext(new URL(request.url).searchParams.get("next") ?? "");
+  const started = await anonymousSession(ctx, request, nowIso());
+  if (started instanceof Response) return started;
+  return loginPage(ctx, 200, started.raw, next, "", started.setCookie);
 }
 
 export async function handleAdminLoginPost(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const form = await parseAdminForm(request);
-  if (!form) return new Response("invalid form", { status: 400, headers: controlSecurityHeaders() });
-  if (!validOrigin(ctx, request)) {
-    return new Response("invalid origin", { status: 403, headers: controlSecurityHeaders() });
-  }
-  const lookup = await currentAdminSession(ctx, request, now);
-  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) {
-    return new Response("invalid session", { status: 403, headers: controlSecurityHeaders() });
-  }
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
+  const { session, raw, form, now } = checked;
   const { sourceKey } = await requestSource(request, ctx.adminPasscode, ctx.trustForwardedIp);
   if (!(await rateLimitAllow(ctx.db, `login:${sourceKey}`, 5, 15 * 60, now))) {
     return new Response("too many attempts", { status: 429, headers: controlSecurityHeaders() });
   }
   const next = sanitizeNext(form.get("next") ?? "");
+  const retired = async () =>
+    (await listPasskeys(ctx.db)).length > 0
+      ? loginPage(ctx, 403, raw, next, "The passcode no longer signs you in. Use a passkey or an owner link.")
+      : null;
+  // Refuse before comparing, so the answer never confirms the signing key.
+  const refused = await retired();
+  if (refused) return refused;
   if (!(await constantTimeSecretEqual(form.get("passcode") ?? "", ctx.adminPasscode))) {
-    const csrf = await csrfToken(ctx, lookup.raw);
-    return htmlResponse(
-      401,
-      pageShell("Sign in", loginContent(next, csrf, "Incorrect admin passcode. Try again.")),
-      controlSecurityHeaders(),
-    );
+    return loginPage(ctx, 401, raw, next, "Incorrect admin passcode. Try again.");
   }
-  await authenticateAdminSession(
-    ctx.db,
-    lookup.session.id,
-    new Date(new Date(now).getTime() + ADMIN_SESSION_LIFETIME_SECONDS * 1000).toISOString(),
-  );
-  const headers: Record<string, string> = {
-    ...controlSecurityHeaders(),
-    Location: next,
-    "Set-Cookie": setAdminCookieHeader(ctx, lookup.raw, ADMIN_SESSION_LIFETIME_SECONDS),
-  };
-  return new Response(null, { status: 303, headers });
+  const { signIn, setCookie } = await newSignIn(ctx, session);
+  if (!(await signInWithPasscode(ctx.db, signIn))) {
+    // A passkey was added since the check, or another tab signed in first.
+    return (await retired()) ?? new Response(EXPIRED_PAGE, { status: 403, headers: controlSecurityHeaders() });
+  }
+  return new Response(null, {
+    status: 303,
+    headers: { ...controlSecurityHeaders(), Location: next, "Set-Cookie": setCookie },
+  });
 }
 
 /** Wraps a handler so it is only reachable with an authenticated admin
@@ -399,23 +460,16 @@ export async function handleActivate(ctx: AdminCtx, request: Request): Promise<R
 }
 
 export async function handleActivateDecision(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const form = await parseAdminForm(request);
-  if (!form) return new Response("invalid form", { status: 400, headers: controlSecurityHeaders() });
-  if (!validOrigin(ctx, request)) {
-    return new Response("invalid origin", { status: 403, headers: controlSecurityHeaders() });
-  }
-  const lookup = await currentAdminSession(ctx, request, now);
-  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) {
-    return new Response("invalid csrf token", { status: 403, headers: controlSecurityHeaders() });
-  }
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
+  const { form } = checked;
   const decision = form.get("decision") ?? "";
   if (decision !== "approved" && decision !== "denied") {
     return new Response("invalid decision", { status: 400, headers: controlSecurityHeaders() });
   }
   const code = (form.get("code") ?? "").trim().toUpperCase();
   const hash = await hashLowEntropy(ctx.adminPasscode, normalizeUserCode(code));
-  const outcome = await decideDeviceAuthorization(ctx.db, hash, decision, now);
+  const outcome = await decideDeviceAuthorization(ctx.db, hash, decision, nowIso());
   if (outcome.kind !== "decided") {
     return new Response("code is invalid or expired", { status: 400, headers: controlSecurityHeaders() });
   }
@@ -431,13 +485,10 @@ export async function handleAdminTokens(ctx: AdminCtx, request: Request): Promis
 }
 
 export async function handleAdminTokenRevoke(ctx: AdminCtx, request: Request, tokenId: string): Promise<Response> {
-  const now = nowIso();
-  const form = await parseAdminForm(request);
-  if (!form) return new Response("invalid form", { status: 400, headers: controlSecurityHeaders() });
-  const session = await validatedAdminSession(ctx, request, form, now);
-  if (!session) return new Response("invalid form", { status: 403, headers: controlSecurityHeaders() });
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
   try {
-    await revokeApiToken(ctx.db, tokenId, now);
+    await revokeApiToken(ctx.db, tokenId, checked.now);
   } catch (err) {
     if (!(err instanceof NotFoundError)) {
       return new Response("could not revoke token", { status: 500, headers: controlSecurityHeaders() });
@@ -451,12 +502,9 @@ export async function handleAdminTokenRevoke(ctx: AdminCtx, request: Request, to
 }
 
 export async function handleAdminLogout(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const form = await parseAdminForm(request);
-  if (!form) return new Response("invalid form", { status: 400, headers: controlSecurityHeaders() });
-  const session = await validatedAdminSession(ctx, request, form, now);
-  if (!session) return new Response("invalid form", { status: 403, headers: controlSecurityHeaders() });
-  await deleteAdminSession(ctx.db, session.id);
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
+  await deleteAdminSession(ctx.db, checked.session.id);
   return new Response(null, {
     status: 303,
     headers: {

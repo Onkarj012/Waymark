@@ -77,7 +77,7 @@ npx wrangler secret put WAYMARK_ADMIN_PASSCODE -c wrangler.control.toml
 ```
 
 If Wrangler offers to create the Worker, say yes. You use this passcode only in
-the browser, to approve devices. Never give it to an AI agent or commit it.
+the browser, until you add a passkey. Never give it to an AI agent or commit it.
 
 ## 6. Deploy
 
@@ -95,8 +95,12 @@ that is the one to use, because the free address won't answer:
 waymark login --server https://waymark-content.my-account.workers.dev
 ```
 
-Open the link it prints, sign in with the passcode, and approve. Then check
-everything:
+Open the link it prints, sign in with the passcode, and approve. Then open
+`/admin/passkeys` on the control address and add a passkey. After that, the
+passcode no longer signs you in. If you get locked out, see
+[Lost access](../operations.md#lost-access).
+
+Check everything:
 
 ```bash
 waymark doctor
@@ -187,18 +191,12 @@ Leave it `"false"` (the default) for a standard Cloudflare-fronted deployment.
 
 `workers/migrations/` mirrors `internal/store/store.go`'s `migrate()`
 column-for-column and index-for-index: `pages`, `device_authorizations`,
-`api_tokens`, `admin_sessions`, and `assets` have identical names, types, and
-indexes in both backends. Asset bytes live in a BLOB column; each asset is
-capped at 1,500,000 bytes so a row stays under D1's 2,000,000-byte limit. One addition exists only in the
-Workers schema:
+`api_tokens`, `admin_sessions`, `assets`, `passkeys`, `passkey_challenges`,
+`owner_links`, and `rate_limits` have identical names, types, and indexes in both
+backends. Asset bytes live in a BLOB column; each asset is capped at 1,500,000
+bytes so a row stays under D1's 2,000,000-byte limit.
 
-- **`rate_limits`** — the Go server keeps its abuse-rate limiter in an
-  in-process map (`internal/web/auth.go`'s `rateLimiter`). Workers isolates
-  are ephemeral and not memory-shared across Cloudflare's edge, so the
-  Workers port keeps the same fixed-window algorithm but persists counters in
-  D1 instead. The hourly cron prunes buckets whose window closed more than a
-  day ago, the same way the Go limiter evicts stale entries once its
-  in-memory map grows past a size cap.
+The hourly cleanup deletes `rate_limits` rows a day after their window started.
 
 Timestamps are ISO 8601 strings (millisecond precision) rather than Go's
 `RFC3339Nano`; both sort and compare correctly as text, so behavior is

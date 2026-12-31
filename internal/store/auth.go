@@ -15,10 +15,9 @@ var (
 	ErrGrantConsumed = errors.New("device authorization consumed")
 	ErrSlowDown      = errors.New("device authorization polling too quickly")
 	ErrLimitReached  = errors.New("device authorization limit reached")
-	ErrSessionLimit  = errors.New("admin session limit reached")
 )
 
-const maxAdminSessions = 256
+const maxAnonymousSessions = 256
 
 type DeviceAuthorization struct {
 	ID                  string
@@ -265,6 +264,9 @@ func (s *Store) ListAPITokens() ([]APIToken, error) {
 	return out, rows.Err()
 }
 
+// CreateAdminSession keeps at most maxAnonymousSessions that haven't signed in.
+// A new one pushes out the oldest: refusing it instead would let visitors who
+// fill the cap keep the owner from signing in.
 func (s *Store) CreateAdminSession(session AdminSession) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -275,17 +277,13 @@ func (s *Store) CreateAdminSession(session AdminSession) error {
 	if _, err := tx.Exec(`DELETE FROM admin_sessions WHERE expires_at <= ?`, now); err != nil {
 		return fmt.Errorf("prune admin sessions: %w", err)
 	}
-	var active int
-	if err := tx.QueryRow(`SELECT count(*) FROM admin_sessions`).Scan(&active); err != nil {
-		return fmt.Errorf("count admin sessions: %w", err)
-	}
-	if active >= maxAdminSessions {
-		return ErrSessionLimit
-	}
-	_, err = tx.Exec(`INSERT INTO admin_sessions (id, session_hash, authenticated, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
-		session.ID, session.SessionHash, boolToInt(session.Authenticated), session.CreatedAt.UTC().Format(rfc), session.ExpiresAt.UTC().Format(rfc))
-	if err != nil {
+	if _, err := tx.Exec(`INSERT INTO admin_sessions (id, session_hash, authenticated, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
+		session.ID, session.SessionHash, boolToInt(session.Authenticated), now, session.ExpiresAt.UTC().Format(rfc)); err != nil {
 		return fmt.Errorf("create admin session: %w", err)
+	}
+	if _, err := tx.Exec(`DELETE FROM admin_sessions WHERE authenticated = 0 AND rowid <=
+		(SELECT rowid FROM admin_sessions WHERE authenticated = 0 ORDER BY rowid DESC LIMIT 1 OFFSET ?)`, maxAnonymousSessions); err != nil {
+		return fmt.Errorf("cap admin sessions: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit admin session: %w", err)
@@ -317,9 +315,41 @@ func (s *Store) AdminSessionByHash(hash string, now time.Time) (*AdminSession, e
 	return &session, nil
 }
 
-func (s *Store) AuthenticateAdminSession(id string, expiresAt time.Time) error {
-	_, err := s.db.Exec(`UPDATE admin_sessions SET authenticated = 1, expires_at = ? WHERE id = ?`, expiresAt.UTC().Format(rfc), id)
-	return err
+// SignIn turns a session into the owner's and replaces its secret, so a cookie
+// from before the sign-in stops working.
+type SignIn struct {
+	SessionID string
+	OldHash   string
+	NewHash   string
+	Now       time.Time
+	ExpiresAt time.Time
+}
+
+// dbNow is the database's own clock in our time format. A bound time is read
+// before the statement waits its turn, so an expiry could pass unnoticed.
+const dbNow = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
+
+// signIn authenticates the session if it hasn't expired, still has its old
+// secret, and the SQL condition holds. Everything is one UPDATE, so nothing can change in between.
+// It returns ErrNotFound when no row matched.
+func signIn(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, in SignIn, condition string, args ...any) error {
+	args = append([]any{in.NewHash, in.ExpiresAt.UTC().Format(rfc), in.SessionID, in.OldHash, in.Now.UTC().Format(rfc)}, args...)
+	res, err := db.Exec(`UPDATE admin_sessions SET session_hash = ?, authenticated = 1, expires_at = ?
+		WHERE id = ? AND session_hash = ? AND expires_at > ? AND expires_at > `+dbNow+` AND `+condition, args...)
+	if err != nil {
+		return fmt.Errorf("authenticate admin session: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SignInWithPasscode returns ErrNotFound once any passkey exists.
+func (s *Store) SignInWithPasscode(in SignIn) error {
+	return signIn(s.db, in, `NOT EXISTS (SELECT 1 FROM passkeys)`)
 }
 
 func (s *Store) DeleteAdminSession(id string) error {

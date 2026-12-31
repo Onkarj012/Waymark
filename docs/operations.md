@@ -3,6 +3,7 @@
 - [Upgrade](#upgrade)
 - [Back up](#back-up)
 - [Restore](#restore)
+- [Lost access](#lost-access)
 - [Lost or stolen computer](#lost-or-stolen-computer)
 - [Change the admin passcode](#change-the-admin-passcode)
 - [Remove a person](#remove-a-person)
@@ -85,10 +86,41 @@ lost. Export a backup first.
 
 **After any restore, on Cloudflare or Docker,** open `/admin/tokens` and revoke
 again every device you had removed since that moment. A restore brings them
-back with working access. It also brings back deleted pages.
+back with working access. Check `/admin/passkeys` for removed passkeys too. A
+restore also brings back deleted pages. If it predates your first passkey, the
+passcode signs you in again until you add one.
 
 Waymark keeps no history of a page. To undo one bad update without a restore,
 publish your own copy of the file again.
+
+## Lost access
+
+If you have no passkey with you, or it stopped working, make a one-time owner
+link.
+
+**Cloudflare**, from the `workers/` folder you deployed from:
+
+```bash
+npm run owner-link
+```
+
+This uses your Cloudflare sign-in. If it has expired, run `npx wrangler login`
+first.
+
+**Docker**, from the folder with `compose.yaml`:
+
+```bash
+docker compose exec waymark /app/server owner-link
+```
+
+Then:
+
+1. Open the link, unless your browser opened by itself. To print the link on
+   Cloudflare, use `npm run owner-link -- --print`.
+2. Press **Sign in as owner** within 10 minutes. The link works once.
+3. Add a passkey for this device, then remove any you no longer have.
+
+Never share the link. Whoever uses it becomes the owner.
 
 ## Lost or stolen computer
 
@@ -102,11 +134,15 @@ publish your own copy of the file again.
    waymark asset list --limit 0
    ```
 
-If the passcode was saved on that computer, change it too.
+4. If you signed in as the owner on that computer, open `/admin/passkeys` and
+   remove its passkey. Add another one first if it is your only one.
+5. Then [change the admin passcode](#change-the-admin-passcode). That signs out
+   every browser, including the one on that computer.
 
 ## Change the admin passcode
 
-Do this if someone may have seen it.
+Do this if someone may have seen it, or to sign out every browser. Once you have
+a passkey, you never type the passcode, but Waymark still signs sessions with it.
 
 **Cloudflare:**
 
@@ -117,8 +153,8 @@ npx wrangler secret put WAYMARK_ADMIN_PASSCODE -c wrangler.control.toml
 **Docker:** change it in `.env`, then run `docker compose up -d`.
 
 The new passcode signs out every owner session and cancels waiting approvals.
-**Approved devices keep working**, so open `/admin/tokens` and revoke any you
-don't recognise.
+Passkeys keep working. **Approved devices keep working** too, so open
+`/admin/tokens` and revoke any you don't recognise.
 
 ## Remove a person
 

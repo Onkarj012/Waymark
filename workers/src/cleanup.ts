@@ -1,5 +1,5 @@
 // Ports sweepExpired() from cmd/server/main.go: periodically deletes expired
-// pages and assets, expired device/token/session rows, and (Workers-only) stale
+// pages and assets, expired device/token/session rows, and stale
 // rate-limit buckets. Wired to the control worker's `scheduled` handler
 // (Cloudflare Cron Triggers) instead of a goroutine ticker.
 

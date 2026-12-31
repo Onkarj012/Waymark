@@ -116,7 +116,9 @@ async function adminLogin(): Promise<{ cookie: string; csrf: string }> {
     env,
   );
   expect(submit.status).toBe(303);
-  return { cookie, csrf };
+  const signedIn = extractSetCookie(submit);
+  const tokens = await controlWorker.fetch(request(CONTROL_HOST, "/admin/tokens", { cookie: signedIn }), env);
+  return { cookie: signedIn, csrf: extractCsrf(await tokens.text()) };
 }
 
 describe("device authorization end-to-end", () => {
@@ -318,7 +320,7 @@ describe("control security headers", () => {
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
-      "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "default-src 'none'; script-src http://control.localhost/admin/sign-in.js; connect-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   };
 
   function expectSecurityHeaders(res: Response): void {
