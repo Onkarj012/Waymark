@@ -36,6 +36,7 @@ type Server struct {
 	controlURL       string
 	publicHost       string
 	controlHost      string
+	rpID             string
 	tokenTTLDays     int
 	secureCookie     bool
 	trustForwardedIP bool
@@ -87,6 +88,9 @@ func NewConfigured(st *store.Store, cfg Config) (*Server, error) {
 		tokenTTLDays: cfg.TokenTTLDays, trustForwardedIP: cfg.TrustForwardedIP,
 		secureCookie: secure, limiter: newRateLimiter(4096), now: time.Now,
 	}
+	if control, err := url.Parse(controlURL); err == nil {
+		s.rpID = control.Hostname()
+	}
 	mux := http.NewServeMux()
 
 	// Public.
@@ -119,6 +123,15 @@ func NewConfigured(st *store.Store, cfg Config) (*Server, error) {
 	mux.HandleFunc("POST /activate", s.requireAdmin(s.handleActivateDecision))
 	mux.HandleFunc("GET /admin/login", s.handleAdminLogin)
 	mux.HandleFunc("POST /admin/login", s.handleAdminLoginPost)
+	mux.HandleFunc("POST /admin/login/passkey/options", s.handlePasskeyLoginOptions)
+	mux.HandleFunc("POST /admin/login/passkey", s.handlePasskeyLogin)
+	mux.HandleFunc("GET /admin/owner-link", s.handleOwnerLink)
+	mux.HandleFunc("POST /admin/owner-link", s.handleOwnerLinkPost)
+	mux.HandleFunc("GET /admin/passkeys", s.requireAdmin(s.handlePasskeys))
+	mux.HandleFunc("POST /admin/passkeys/options", s.requireAdmin(s.handlePasskeyAddOptions))
+	mux.HandleFunc("POST /admin/passkeys", s.requireAdmin(s.handlePasskeyAdd))
+	mux.HandleFunc("POST /admin/passkeys/{id}/remove", s.requireAdmin(s.handlePasskeyRemove))
+	mux.HandleFunc("GET "+signInScriptPath, s.handleSignInScript)
 	mux.HandleFunc("POST /admin/logout", s.requireAdmin(s.handleAdminLogout))
 	mux.HandleFunc("GET /admin/tokens", s.requireAdmin(s.handleAdminTokens))
 	mux.HandleFunc("POST /admin/tokens/{id}/revoke", s.requireAdmin(s.handleAdminTokenRevoke))

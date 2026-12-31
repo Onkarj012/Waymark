@@ -1,0 +1,99 @@
+package store
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestTwoRemovalsAtOnceLeaveOnePasskey(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "pages.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	for _, id := range []string{"one", "two"} {
+		if err := st.AddPasskey(Passkey{ID: id, CredentialID: id, PublicKey: "key", RPID: "control.example.com", Label: id, CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for _, id := range []string{"one", "two"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = st.RemovePasskey(id, "control.example.com")
+		}()
+	}
+	wg.Wait()
+	if passkeys, err := st.ListPasskeys(); err != nil || len(passkeys) != 1 {
+		t.Fatalf("passkeys = %v, %v", passkeys, err)
+	}
+}
+
+func TestExpiredSignInRecordsAreSwept(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "pages.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	now := time.Now()
+	if err := st.CreateOwnerLink("hash", now, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SavePasskeyChallenge("session", "login", "challenge", now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.DeleteExpiredAuth(now); err != nil || n != 0 {
+		t.Fatalf("early sweep = %d, %v", n, err)
+	}
+	if n, err := st.DeleteExpiredAuth(now.Add(2 * time.Minute)); err != nil || n != 2 {
+		t.Fatalf("sweep = %d, %v, want 2", n, err)
+	}
+}
+
+func TestSignInTablesMatchTheWorkersMigration(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "pages.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	workers, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "workers.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { workers.Close() })
+	migration, err := os.ReadFile("../../workers/migrations/0003_passkeys.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workers.Exec(string(migration)); err != nil {
+		t.Fatal(err)
+	}
+	schema := func(db *sql.DB, table string) []string {
+		rows, err := db.Query(`SELECT name || ' ' || type || ' ' || "notnull" || ' ' || pk || ' ' || coalesce(dflt_value, '') FROM pragma_table_info(?)`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var column string
+			if err := rows.Scan(&column); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, column)
+		}
+		return out
+	}
+	for _, table := range []string{"passkeys", "passkey_challenges", "owner_links"} {
+		ours, theirs := schema(st.db, table), schema(workers, table)
+		if len(ours) == 0 || !reflect.DeepEqual(ours, theirs) {
+			t.Errorf("%s: Go %v, Workers %v", table, ours, theirs)
+		}
+	}
+}

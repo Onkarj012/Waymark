@@ -1,8 +1,9 @@
-// Command server runs the Waymark HTTP service.
+// Command server runs the Waymark HTTP service. "server owner-link" makes a
+// one-time link that signs a browser in as the owner.
 //
 // Configuration (environment variables):
 //
-//	WAYMARK_ADMIN_PASSCODE owner secret for browser approval
+//	WAYMARK_ADMIN_PASSCODE signing key; also signs the owner in until the first passkey exists
 //	WAYMARK_TOKEN_TTL_DAYS  (default 90, range 1..365)
 //	WAYMARK_TRUST_FORWARDED_IP trust X-Real-IP for rate-limit keying only when "true"
 //	DB_PATH                  SQLite file path        (default ./waymark.db)
@@ -28,6 +29,16 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if os.Args[1] != "owner-link" {
+			log.Fatalf("unknown command %q: run server alone, or server owner-link", os.Args[1])
+		}
+		if err := ownerLink(os.Args[2:], os.Stdout, openBrowser); err != nil {
+			log.Fatalf("owner-link: %v", err)
+		}
+		return
+	}
+
 	dbPath := getenv("DB_PATH", "./waymark.db")
 	port := getenv("PORT", "8080")
 	tokenTTLDays, err := parseIntEnv("WAYMARK_TOKEN_TTL_DAYS", 90)

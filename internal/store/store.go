@@ -171,7 +171,35 @@ CREATE TABLE IF NOT EXISTS assets (
   expires_at   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_assets_created ON assets(created_at);
-CREATE INDEX IF NOT EXISTS idx_assets_expires ON assets(expires_at);`
+CREATE INDEX IF NOT EXISTS idx_assets_expires ON assets(expires_at);
+
+CREATE TABLE IF NOT EXISTS passkeys (
+  id              TEXT PRIMARY KEY,
+  credential_id   TEXT NOT NULL UNIQUE,
+  public_key      TEXT NOT NULL,
+  rp_id           TEXT NOT NULL,
+  label           TEXT NOT NULL,
+  sign_count      INTEGER NOT NULL DEFAULT 0,
+  backup_eligible INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT NOT NULL,
+  last_used_at    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS passkey_challenges (
+  session_id TEXT NOT NULL,
+  purpose    TEXT NOT NULL,
+  challenge  TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  PRIMARY KEY (session_id, purpose)
+);
+CREATE INDEX IF NOT EXISTS idx_passkey_challenges_expires ON passkey_challenges(expires_at);
+
+CREATE TABLE IF NOT EXISTS owner_links (
+  secret_hash TEXT PRIMARY KEY,
+  created_at  TEXT NOT NULL,
+  expires_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_owner_links_expires ON owner_links(expires_at);`
 	_, err := s.db.Exec(schema)
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
@@ -370,7 +398,8 @@ func (s *Store) DeleteExpired(now time.Time) (int, error) {
 	return int(n), nil
 }
 
-// DeleteExpiredAuth removes expired device grants, tokens, and admin sessions.
+// DeleteExpiredAuth removes expired device grants, tokens, admin sessions,
+// passkey challenges, and owner links.
 func (s *Store) DeleteExpiredAuth(now time.Time) (int, error) {
 	cutoff := now.UTC().Format(rfc)
 	tx, err := s.db.Begin()
@@ -384,6 +413,8 @@ func (s *Store) DeleteExpiredAuth(now time.Time) (int, error) {
 		`DELETE FROM device_authorizations WHERE expires_at <= ?`,
 		`DELETE FROM api_tokens WHERE expires_at <= ?`,
 		`DELETE FROM admin_sessions WHERE expires_at <= ?`,
+		`DELETE FROM passkey_challenges WHERE expires_at <= ?`,
+		`DELETE FROM owner_links WHERE expires_at <= ?`,
 	} {
 		res, err := tx.Exec(q, cutoff)
 		if err != nil {
