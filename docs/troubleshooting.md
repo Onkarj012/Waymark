@@ -42,6 +42,10 @@ owner chose). Run `waymark login` with the address again.
 The saved access still works, so there is nothing to do. To replace it, run
 `waymark login --force` with the address.
 
+**`WAYMARK_TOKEN is set, so other commands would ignore this login`**
+That variable overrides the saved login. Run `unset WAYMARK_TOKEN`, then log in
+again. If it comes back in a new terminal, remove it from your shell profile.
+
 **The browser doesn't open during `waymark login`**
 Open the printed link yourself, on any device where the owner can sign in. The
 CLI doesn't open a browser over SSH, in CI, or without a display.

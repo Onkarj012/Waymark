@@ -334,3 +334,24 @@ func TestStatusAndDoctorExplainRenewal(t *testing.T) {
 		}
 	}
 }
+
+// Every other command uses WAYMARK_TOKEN over the saved token, so a login would
+// report success and change nothing, or revoke the token they still use.
+func TestLoginStopsWhenAnEnvironmentTokenWouldOverrideIt(t *testing.T) {
+	for _, args := range [][]string{nil, {"--force"}} {
+		s := newLoginServer(t)
+		s.access["saved-token"] = []string{"pages:read", "pages:write"}
+		if err := saveConfig(config{URL: s.URL, Token: "saved-token"}); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("WAYMARK_TOKEN", "saved-token")
+		err := cmdLogin(append(args, s.URL))
+		if err == nil || !strings.Contains(err.Error(), "unset WAYMARK_TOKEN") {
+			t.Errorf("login %v = %v, want advice to unset WAYMARK_TOKEN", args, err)
+		}
+		saved, _ := loadConfig()
+		if saved.Token != "saved-token" || len(s.revoked) != 0 || len(s.received) != 0 || len(s.labels) != 0 {
+			t.Errorf("login %v changed access: saved %q, revoked %v, sent %v, requested %v", args, saved.Token, s.revoked, s.received, s.labels)
+		}
+	}
+}

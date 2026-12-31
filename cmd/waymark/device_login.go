@@ -93,6 +93,10 @@ func loginAddress(value string) (string, error) {
 }
 
 func loginWithDevice(options loginOptions) error {
+	// Every other command uses this token over the saved one.
+	if os.Getenv("WAYMARK_TOKEN") != "" {
+		return errors.New("WAYMARK_TOKEN is set, so other commands would ignore this login; run `unset WAYMARK_TOKEN`, then try again")
+	}
 	existing, err := loadConfig()
 	if err != nil {
 		return err
