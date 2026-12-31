@@ -16,10 +16,10 @@
     "test:watch": "vitest",
     "dev:control": "wrangler dev -c wrangler.control.toml",
     "dev:content": "wrangler dev -c wrangler.content.toml",
-    "deploy:control": "npm run generate:theme && wrangler deploy -c wrangler.control.toml",
-    "deploy:content": "npm run generate:theme && wrangler deploy -c wrangler.content.toml",
-    "d1:migrate:local": "wrangler d1 migrations apply waymark --local -c wrangler.control.toml",
-    "d1:migrate:remote": "wrangler d1 migrations apply waymark --remote -c wrangler.control.toml"
+    "deploy:control": "npm run generate:theme && wrangler deploy -c wrangler.control.toml --env=",
+    "deploy:content": "npm run generate:theme && wrangler deploy -c wrangler.content.toml --env=",
+    "d1:migrate:local": "wrangler d1 migrations apply waymark --local -c wrangler.control.toml --env=",
+    "d1:migrate:remote": "wrangler d1 migrations apply waymark --remote -c wrangler.control.toml --env="
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.2.1"
