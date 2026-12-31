@@ -26,6 +26,7 @@ import {
   deviceAuthorizationByUserCode,
   decideDeviceAuthorization,
   listApiTokens,
+  listPasskeys,
   nowIso,
   revokeApiToken,
 } from "./store";
@@ -38,13 +39,20 @@ export interface AdminCtx {
   db: D1Like;
   adminPasscode: string;
   controlUrl: string;
+  /** The exact control hostname that passkeys are bound to. */
+  rpId: string;
   secureCookie: boolean;
   trustForwardedIp: boolean;
 }
 
 // --- headers / cookies -------------------------------------------------------
 
-export function controlSecurityHeaders(): Record<string, string> {
+export const SIGN_IN_SCRIPT_PATH = "/admin/sign-in.js";
+
+/** Only the outermost response knows the control origin, so it alone allows the
+ * one script. Without an origin, no script may run. */
+export function controlSecurityHeaders(controlUrl?: string): Record<string, string> {
+  const script = controlUrl ? `script-src ${controlUrl}${SIGN_IN_SCRIPT_PATH}; connect-src 'self'; ` : "";
   return {
     "Cache-Control": "no-store",
     // Chrome serializes same-origin form submissions with Origin: null under
@@ -52,7 +60,7 @@ export function controlSecurityHeaders(): Record<string, string> {
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
-      "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      `default-src 'none'; ${script}style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   };
 }
 
@@ -60,7 +68,7 @@ function adminCookieName(secureCookie: boolean): string {
   return secureCookie ? "__Host-waymark_admin" : "waymark_admin";
 }
 
-function setAdminCookieHeader(ctx: AdminCtx, raw: string, lifetimeSeconds: number): string {
+export function setAdminCookieHeader(ctx: AdminCtx, raw: string, lifetimeSeconds: number): string {
   return serializeCookie(adminCookieName(ctx.secureCookie), raw, {
     path: "/",
     httpOnly: true,
@@ -80,26 +88,26 @@ function clearAdminCookieHeader(ctx: AdminCtx): string {
   });
 }
 
-async function csrfToken(ctx: AdminCtx, raw: string): Promise<string> {
+export async function csrfToken(ctx: AdminCtx, raw: string): Promise<string> {
   return hashLowEntropy(ctx.adminPasscode, `csrf:${raw}`);
 }
 
-async function validCsrf(ctx: AdminCtx, raw: string, supplied: string): Promise<boolean> {
+export async function validCsrf(ctx: AdminCtx, raw: string, supplied: string): Promise<boolean> {
   return constantTimeHexEqual(await csrfToken(ctx, raw), supplied);
 }
 
-function validOrigin(ctx: AdminCtx, request: Request): boolean {
+export function validOrigin(ctx: AdminCtx, request: Request): boolean {
   return request.headers.get("Origin") === ctx.controlUrl;
 }
 
 // --- session lookup -----------------------------------------------------------
 
-interface SessionLookup {
+export interface SessionLookup {
   session: AdminSession;
   raw: string;
 }
 
-async function currentAdminSession(ctx: AdminCtx, request: Request, now: string): Promise<SessionLookup | null> {
+export async function currentAdminSession(ctx: AdminCtx, request: Request, now: string): Promise<SessionLookup | null> {
   const raw = getCookie(request, adminCookieName(ctx.secureCookie));
   if (!raw) return null;
   const session = await adminSessionByHash(ctx.db, await hashLowEntropy(ctx.adminPasscode, raw), now);
@@ -184,28 +192,69 @@ export function sanitizeNext(value: string): string {
 
 // --- templates ------------------------------------------------------------------
 
-function pageShell(title: string, content: string): string {
+export function pageShell(title: string, content: string): string {
   return (
     `<!doctype html>\n` +
     `<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n` +
-    `<title>${escapeHtml(title)} - Waymark</title><link rel="stylesheet" href="/admin/style.css"><link rel="icon" href="/favicon.svg" type="image/svg+xml"></head>\n` +
+    `<title>${escapeHtml(title)} - Waymark</title><link rel="stylesheet" href="/admin/style.css"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><script src="${SIGN_IN_SCRIPT_PATH}" defer></script></head>\n` +
     `<body><main><header><a href="/admin/tokens">Waymark</a><span>Control</span></header>${content}</main></body></html>`
   );
 }
 
 export const ADMIN_CSS =
-  `:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif}body{margin:0;background:#f5f6f7;color:#17191c}main{max-width:42rem;margin:3rem auto;padding:0 1rem}header{display:flex;justify-content:space-between;margin-bottom:2rem}section{background:#fff;border:1px solid #dfe2e5;border-radius:6px;padding:1.5rem;margin-bottom:1rem}label{display:block;font-weight:600;margin:.75rem 0 .25rem}input{box-sizing:border-box;width:100%;padding:.65rem;border:1px solid #a9afb5;border-radius:4px}button{padding:.65rem 1rem;border:0;border-radius:4px;background:#1769aa;color:#fff;font-weight:600;cursor:pointer}.danger{background:#a62b2b}.actions{display:flex;gap:.75rem;margin-top:1rem}.muted{color:#687078;font-size:.9rem}code{font-family:ui-monospace,monospace}@media(prefers-color-scheme:dark){body{background:#111315;color:#e8eaed}section{background:#191c1f;border-color:#34393e}input{background:#111315;color:#fff;border-color:#596169}a{color:#77bdf2}.muted{color:#aab0b6}}`;
+  `:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif}body{margin:0;background:#f5f6f7;color:#17191c}main{max-width:42rem;margin:3rem auto;padding:0 1rem}header{display:flex;justify-content:space-between;margin-bottom:2rem}section{background:#fff;border:1px solid #dfe2e5;border-radius:6px;padding:1.5rem;margin-bottom:1rem}label{display:block;font-weight:600;margin:.75rem 0 .25rem}input{box-sizing:border-box;width:100%;padding:.65rem;border:1px solid #a9afb5;border-radius:4px}button{padding:.65rem 1rem;border:0;border-radius:4px;background:#1769aa;color:#fff;font-weight:600;cursor:pointer}.danger{background:#a62b2b}button:disabled{opacity:.6;cursor:default}h2{font-size:1.15rem}section>:first-child{margin-top:0}section>:last-child{margin-bottom:0}[role=alert]{color:#a62b2b;font-weight:600}.actions{display:flex;gap:.75rem;margin-top:1rem}.muted{color:#687078;font-size:.9rem}code{font-family:ui-monospace,monospace;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){body{background:#111315;color:#e8eaed}section{background:#191c1f;border-color:#34393e}input{background:#111315;color:#fff;border-color:#596169}a{color:#77bdf2}.muted{color:#aab0b6}[role=alert]{color:#f2a09a}}`;
 
-function loginContent(next: string, csrf: string, error?: string): string {
+export const SCRIPT_NOTE = `<noscript><p>Passkeys need JavaScript. Turn it on for this page.</p></noscript>`;
+export const OWNER_LINK_COMMAND =
+  `<p>Run this in the <code>workers</code> folder you deploy Waymark from:</p><p><code>npm run owner-link</code></p>`;
+
+export function alertContent(error: string): string {
+  return `<p role="alert"${error ? "" : " hidden"}>${escapeHtml(error)}</p>`;
+}
+
+export function signOutForm(csrf: string): string {
   return (
-    `<section><h1>Owner sign in</h1>` +
-    (error ? `<p role="alert">${escapeHtml(error)}</p>` : "") +
-    `<form method="post" action="/admin/login">` +
+    `<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
+    `<button type="submit">Sign out</button></form>`
+  );
+}
+
+function loginContent(next: string, csrf: string, hasPasskeys: boolean, error: string): string {
+  const hidden =
     `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-    `<input type="hidden" name="next" value="${escapeHtml(next)}">` +
-    `<label for="passcode">Admin passcode</label>` +
-    `<input id="passcode" name="passcode" type="password" required autofocus autocomplete="current-password">` +
-    `<div class="actions"><button type="submit">Sign in</button></div></form></section>`
+    `<input type="hidden" name="next" value="${escapeHtml(next)}">`;
+  const form = hasPasskeys
+    ? `<form method="post" action="/admin/login/passkey" data-passkey="get" data-options="/admin/login/passkey/options">` +
+      `${hidden}<input type="hidden" name="credential">` +
+      `<div class="actions"><button type="submit" autofocus>Sign in with a passkey</button></div></form>${SCRIPT_NOTE}`
+    : `<form method="post" action="/admin/login">${hidden}` +
+      `<label for="passcode">Admin passcode</label>` +
+      `<input id="passcode" name="passcode" type="password" required autofocus autocomplete="current-password">` +
+      `<div class="actions"><button type="submit">Sign in</button></div></form>` +
+      `<p class="muted">After you add a passkey, the passcode stops working here.</p>`;
+  return (
+    `<section><h1>Owner sign in</h1>${alertContent(error)}${form}</section>` +
+    `<section><h2>${hasPasskeys ? "No passkey with you?" : "No passcode?"}</h2>` +
+    `<p>A one-time owner link signs you in too.</p>${OWNER_LINK_COMMAND}` +
+    `<p>The link works once and expires after 10 minutes.</p></section>`
+  );
+}
+
+export async function loginPage(
+  ctx: AdminCtx,
+  status: number,
+  raw: string,
+  next: string,
+  error = "",
+  setCookie?: string,
+): Promise<Response> {
+  const hasPasskeys = (await listPasskeys(ctx.db)).length > 0;
+  const headers = controlSecurityHeaders();
+  if (setCookie) headers["Set-Cookie"] = setCookie;
+  return htmlResponse(
+    status,
+    pageShell("Sign in", loginContent(next, await csrfToken(ctx, raw), hasPasskeys, error)),
+    headers,
   );
 }
 
@@ -263,12 +312,11 @@ function tokensContent(tokens: APIToken[], csrf: string): string {
     : `<p>No device tokens have been issued.</p>`;
   return (
     `<section><h1>Device tokens</h1>${items}</section>` +
-    `<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-    `<button type="submit">Sign out</button></form>`
+    `<p><a href="/admin/passkeys">Passkeys</a></p>${signOutForm(csrf)}`
   );
 }
 
-function htmlResponse(status: number, body: string, headers?: HeadersInit): Response {
+export function htmlResponse(status: number, body: string, headers?: HeadersInit): Response {
   return new Response(body, {
     status,
     headers: { "Content-Type": "text/html; charset=utf-8", ...headers },
@@ -283,11 +331,13 @@ export async function handleAdminCSS(): Promise<Response> {
   });
 }
 
-export async function handleAdminLogin(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const url = new URL(request.url);
-  const next = sanitizeNext(url.searchParams.get("next") ?? "");
-
+/** Returns the browser's session, or starts a short one that only carries CSRF
+ * protection until the owner signs in. */
+export async function anonymousSession(
+  ctx: AdminCtx,
+  request: Request,
+  now: string,
+): Promise<Response | { raw: string; setCookie?: string }> {
   const existing = await currentAdminSession(ctx, request, now);
   if (!existing) {
     const { sourceKey } = await requestSource(request, ctx.adminPasscode, ctx.trustForwardedIp);
@@ -295,15 +345,18 @@ export async function handleAdminLogin(ctx: AdminCtx, request: Request): Promise
       return new Response("too many session requests", { status: 429, headers: controlSecurityHeaders() });
     }
   }
-
   const ensured = await ensureAdminSession(ctx, request, now);
   if ("limitReached" in ensured) {
     return new Response("too many active sessions", { status: 429, headers: controlSecurityHeaders() });
   }
-  const csrf = await csrfToken(ctx, ensured.raw);
-  const headers: Record<string, string> = { ...controlSecurityHeaders() };
-  if (ensured.setCookie) headers["Set-Cookie"] = ensured.setCookie;
-  return htmlResponse(200, pageShell("Sign in", loginContent(next, csrf)), headers);
+  return ensured;
+}
+
+export async function handleAdminLogin(ctx: AdminCtx, request: Request): Promise<Response> {
+  const next = sanitizeNext(new URL(request.url).searchParams.get("next") ?? "");
+  const started = await anonymousSession(ctx, request, nowIso());
+  if (started instanceof Response) return started;
+  return loginPage(ctx, 200, started.raw, next, "", started.setCookie);
 }
 
 export async function handleAdminLoginPost(ctx: AdminCtx, request: Request): Promise<Response> {
@@ -322,13 +375,12 @@ export async function handleAdminLoginPost(ctx: AdminCtx, request: Request): Pro
     return new Response("too many attempts", { status: 429, headers: controlSecurityHeaders() });
   }
   const next = sanitizeNext(form.get("next") ?? "");
+  // Refuse before comparing, so the answer never confirms the signing key.
+  if ((await listPasskeys(ctx.db)).length > 0) {
+    return loginPage(ctx, 403, lookup.raw, next, "The passcode no longer signs you in. Use a passkey or an owner link.");
+  }
   if (!(await constantTimeSecretEqual(form.get("passcode") ?? "", ctx.adminPasscode))) {
-    const csrf = await csrfToken(ctx, lookup.raw);
-    return htmlResponse(
-      401,
-      pageShell("Sign in", loginContent(next, csrf, "Incorrect admin passcode. Try again.")),
-      controlSecurityHeaders(),
-    );
+    return loginPage(ctx, 401, lookup.raw, next, "Incorrect admin passcode. Try again.");
   }
   await authenticateAdminSession(
     ctx.db,

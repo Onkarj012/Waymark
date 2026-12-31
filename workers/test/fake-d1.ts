@@ -54,6 +54,10 @@ class FakeD1Statement implements D1PreparedLike {
   }
 
   async run<T = unknown>(): Promise<D1ResultLike<T>> {
+    return this.runSync<T>();
+  }
+
+  runSync<T = unknown>(): D1ResultLike<T> {
     const stmt = this.db.prepare(this.sql);
     const info = stmt.run(...(this.args as never[]));
     return { success: true, meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) } };
@@ -73,20 +77,31 @@ export class FakeD1 implements D1Like {
     return new FakeD1Statement(this.db, query);
   }
 
+  /** Runs without yielding, inside one transaction, as D1 does. */
   async batch<T = unknown>(statements: D1PreparedLike[]): Promise<D1ResultLike<T>[]> {
-    const out: D1ResultLike<T>[] = [];
-    for (const s of statements) out.push(await s.run<T>());
-    return out;
+    this.db.exec("BEGIN");
+    try {
+      const out = statements.map((statement) => (statement as FakeD1Statement).runSync<T>());
+      this.db.exec("COMMIT");
+      return out;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  /** Applies the real migration files whose names pass the filter, in order. */
+  migrate(include: (name: string) => boolean = () => true): void {
+    const migrations = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "migrations");
+    for (const file of readdirSync(migrations).filter((name) => name.endsWith(".sql") && include(name)).sort()) {
+      this.db.exec(readFileSync(path.join(migrations, file), "utf8"));
+    }
   }
 }
 
-/** Creates an in-memory D1-like database with every real migration applied in order. */
-export function createFakeD1(): FakeD1 {
-  const db = new DatabaseSync(":memory:");
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const migrations = path.resolve(here, "..", "migrations");
-  for (const file of readdirSync(migrations).filter((name) => name.endsWith(".sql")).sort()) {
-    db.exec(readFileSync(path.join(migrations, file), "utf8"));
-  }
-  return new FakeD1(db);
+/** Creates an in-memory D1-like database with the chosen migrations applied. */
+export function createFakeD1(include?: (name: string) => boolean): FakeD1 {
+  const db = new FakeD1(new DatabaseSync(":memory:"));
+  db.migrate(include);
+  return db;
 }

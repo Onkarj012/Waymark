@@ -1,0 +1,109 @@
+// Makes a one-time link that signs a browser in as the owner. Wrangler writes
+// the link's hash to D1, so only someone with the owner's Cloudflare sign-in
+// can make one. The secret itself never leaves this process and the browser.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const workersDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const usage = `Usage: npm run owner-link -- [options]
+
+Opens a one-time owner link in your browser. It works for 10 minutes.
+
+  --print              Print the link instead of opening a browser
+  --config <path>      Control Worker config; default: wrangler.control.toml
+  --local              Use the local test database of wrangler dev
+  --persist-to <path>  With --local, the folder that holds that database
+  --help               Show this help
+`;
+
+function controlUrl(configPath) {
+  let text;
+  try {
+    text = readFileSync(configPath, "utf8");
+  } catch {
+    throw new Error(`could not read ${configPath}. Run this in the workers folder you deploy from.`);
+  }
+  const value = text.match(/^[ \t]*CONTROL_BASE_URL[ \t]*=[ \t]*"([^"]+)"/m)?.[1];
+  if (!value) throw new Error(`${configPath} doesn't set CONTROL_BASE_URL.`);
+  return new URL(value).origin;
+}
+
+function saveHash(hash, configPath, values) {
+  const manifest = createRequire(import.meta.url).resolve("wrangler/package.json");
+  const wrangler = resolve(dirname(manifest), JSON.parse(readFileSync(manifest, "utf8")).bin.wrangler);
+  // D1's own clock sets the times, so a wrong clock here can't stretch the link.
+  const time = "%Y-%m-%dT%H:%M:%fZ";
+  const sql =
+    `INSERT INTO owner_links (secret_hash, created_at, expires_at) ` +
+    `VALUES ('${hash}', strftime('${time}', 'now'), strftime('${time}', 'now', '+10 minutes'))`;
+  const target = values.local ? ["--local", ...(values["persist-to"] ? ["--persist-to", values["persist-to"]] : [])] : ["--remote"];
+  const result = spawnSync(
+    process.execPath,
+    [wrangler, "d1", "execute", "DB", ...target, "--yes", "-c", configPath, "--command", sql],
+    { encoding: "utf8", stdio: ["inherit", "pipe", "pipe"] },
+  );
+  if (result.status === 0) return;
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  if (output.includes("no such table")) {
+    throw new Error(`the database needs an update first. Run npm run d1:migrate:${values.local ? "local" : "remote"}, then try again.`);
+  }
+  throw new Error(`Wrangler could not write to the database. If you aren't signed in, run npx wrangler login.\n\n${output.trim()}`);
+}
+
+/** Resolves to false when there is no local screen to open the link on. */
+function openBrowser(link) {
+  const { SSH_CONNECTION, DISPLAY, WAYLAND_DISPLAY } = process.env;
+  if (SSH_CONNECTION) return Promise.resolve(false);
+  let command = ["xdg-open", link];
+  if (process.platform === "darwin") command = ["open", link];
+  else if (process.platform === "win32") command = ["rundll32", "url.dll,FileProtocolHandler", link];
+  else if (!DISPLAY && !WAYLAND_DISPLAY) return Promise.resolve(false);
+  return new Promise((done) => {
+    const child = spawn(command[0], command.slice(1), { stdio: "ignore", detached: true });
+    child.on("error", () => done(false));
+    child.on("exit", (code) => done(code === 0));
+    // Some openers stay running as long as the browser does.
+    setTimeout(() => { child.unref(); done(true); }, 3000).unref();
+  });
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      print: { type: "boolean", default: false },
+      config: { type: "string" },
+      local: { type: "boolean", default: false },
+      "persist-to": { type: "string" },
+      help: { type: "boolean", default: false },
+    },
+    allowPositionals: false,
+  });
+  if (values.help) {
+    process.stdout.write(usage);
+    return;
+  }
+  if (values["persist-to"] && !values.local) throw new Error("--persist-to only works with --local.");
+  const configPath = resolve(values.config ?? resolve(workersDir, "wrangler.control.toml"));
+  const secret = randomBytes(32).toString("base64url");
+  const link = `${controlUrl(configPath)}/admin/owner-link#${secret}`;
+  saveHash(createHash("sha256").update(secret).digest("hex"), configPath, values);
+
+  if (!values.print && (await openBrowser(link))) {
+    console.log("Opened an owner link in your browser. Press the button there within 10 minutes.");
+    console.log("If no page appeared, run this again with: npm run owner-link -- --print");
+    return;
+  }
+  console.log("Open this link within 10 minutes. It works once.");
+  console.log("Don't share it: whoever uses it becomes the owner.\n");
+  console.log(link);
+}
+
+main().catch((error) => {
+  console.error(`Owner link failed: ${error.message}`);
+  process.exitCode = 1;
+});

@@ -17,6 +17,7 @@ import {
 } from "./device-api";
 import { handleCreate, handleDelete, handleGetMeta, handleGetSource, handleList, handleUpdate } from "./pages-api";
 import {
+  SIGN_IN_SCRIPT_PATH,
   controlSecurityHeaders,
   handleActivate,
   handleActivateDecision,
@@ -29,6 +30,17 @@ import {
   requireAdmin,
   type AdminCtx,
 } from "./admin";
+import {
+  handleOwnerLink,
+  handleOwnerLinkPost,
+  handlePasskeyAdd,
+  handlePasskeyAddOptions,
+  handlePasskeyLogin,
+  handlePasskeyLoginOptions,
+  handlePasskeyRemove,
+  handlePasskeys,
+  handleSignInScript,
+} from "./passkeys";
 import { handleCreateAsset, handleDeleteAsset, handleGetAssetMeta, handleListAssets } from "./assets";
 import { runCleanup } from "./cleanup";
 import { nowIso } from "./store";
@@ -51,9 +63,9 @@ function controlRouteAllowed(pathname: string): boolean {
  * (server.go), not just the admin HTML — including all /api/* JSON such as
  * the device-token poll response that carries an access_token. Mirror that
  * by wrapping every response this worker returns. */
-function applyControlHeaders(response: Response): Response {
+function applyControlHeaders(response: Response, controlUrl?: string): Response {
   const wrapped = new Response(response.body, response);
-  for (const [key, value] of Object.entries(controlSecurityHeaders())) {
+  for (const [key, value] of Object.entries(controlSecurityHeaders(controlUrl))) {
     wrapped.headers.set(key, value);
   }
   return wrapped;
@@ -65,7 +77,16 @@ export default {
     const url = new URL(request.url);
     const pathname = url.pathname;
 
-    const response = applyControlHeaders(await dispatch(request, env, pathname));
+    let config: WaymarkConfig | undefined;
+    let response: Response;
+    try {
+      config = loadControlConfig(env);
+      response = await dispatch(request, env, config, pathname);
+    } catch (err) {
+      if (config) throw err;
+      response = errJson(500, `server misconfigured: ${(err as Error).message}`);
+    }
+    response = applyControlHeaders(response, config?.controlUrl);
     const durationMs = Date.now() - start;
     console.log(`${request.method} ${logPath(pathname)} -> ${response.status} (${durationMs}ms)`);
     return response;
@@ -82,14 +103,12 @@ export default {
   },
 };
 
-async function dispatch(request: Request, env: ControlEnv, pathname: string): Promise<Response> {
-  let config: WaymarkConfig;
-  try {
-    config = loadControlConfig(env);
-  } catch (err) {
-    return errJson(500, `server misconfigured: ${(err as Error).message}`);
-  }
-
+async function dispatch(
+  request: Request,
+  env: ControlEnv,
+  config: WaymarkConfig,
+  pathname: string,
+): Promise<Response> {
   const host = request.headers.get("Host") ?? "";
   if (config.legacyHosts.includes(host.toLowerCase())) {
     const url = new URL(request.url);
@@ -104,6 +123,7 @@ async function dispatch(request: Request, env: ControlEnv, pathname: string): Pr
     db: env.DB,
     adminPasscode: config.adminPasscode,
     controlUrl: config.controlUrl,
+    rpId: new URL(config.controlUrl).hostname,
     secureCookie: config.secureCookie,
     trustForwardedIp: config.trustForwardedIp,
   };
@@ -229,6 +249,35 @@ async function route(
   }
   if (pathname === "/admin/login" && method === "POST") {
     return handleAdminLoginPost(adminCtx, request);
+  }
+  if (pathname === "/admin/login/passkey/options" && method === "POST") {
+    return handlePasskeyLoginOptions(adminCtx, request);
+  }
+  if (pathname === "/admin/login/passkey" && method === "POST") {
+    return handlePasskeyLogin(adminCtx, request);
+  }
+  if (pathname === "/admin/owner-link" && method === "GET") {
+    return handleOwnerLink(adminCtx, request);
+  }
+  if (pathname === "/admin/owner-link" && method === "POST") {
+    return handleOwnerLinkPost(adminCtx, request);
+  }
+  if (pathname === "/admin/passkeys" && method === "GET") {
+    return requireAdmin(adminCtx, request, () => handlePasskeys(adminCtx, request));
+  }
+  if (pathname === "/admin/passkeys/options" && method === "POST") {
+    return requireAdmin(adminCtx, request, () => handlePasskeyAddOptions(adminCtx, request));
+  }
+  if (pathname === "/admin/passkeys" && method === "POST") {
+    return requireAdmin(adminCtx, request, () => handlePasskeyAdd(adminCtx, request));
+  }
+  const passkeyRemoveMatch = pathname.match(/^\/admin\/passkeys\/([^/]+)\/remove$/);
+  if (passkeyRemoveMatch && method === "POST") {
+    const passkeyId = safeDecodeURIComponent(passkeyRemoveMatch[1]!);
+    return requireAdmin(adminCtx, request, () => handlePasskeyRemove(adminCtx, request, passkeyId));
+  }
+  if (pathname === SIGN_IN_SCRIPT_PATH && method === "GET") {
+    return handleSignInScript();
   }
   if (pathname === "/admin/logout" && method === "POST") {
     return requireAdmin(adminCtx, request, () => handleAdminLogout(adminCtx, request));

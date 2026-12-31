@@ -105,6 +105,21 @@ export interface AdminSession {
   expiresAt: string;
 }
 
+/** One of the owner's WebAuthn credentials. credentialId and publicKey are
+ * base64url. rpId is the control host it was made for; it never works on
+ * another host, so a passkey with an old rpId is only listed. */
+export interface Passkey {
+  id: string;
+  credentialId: string;
+  publicKey: string;
+  rpId: string;
+  label: string;
+  signCount: number;
+  backupEligible: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 export class NotFoundError extends Error {
   constructor(message = "not found") {
     super(message);

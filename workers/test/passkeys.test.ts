@@ -1,0 +1,353 @@
+import { randomBytes } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import controlWorker from "../src/control";
+import { hashHighEntropy, hashLowEntropy } from "../src/crypto";
+import { addPasskey, deleteExpiredAuth, listPasskeys, removePasskey } from "../src/store";
+import type { ControlEnv } from "../src/types";
+import { TestAuthenticator, USER_PRESENT } from "./authenticator";
+import { createFakeD1, type FakeD1 } from "./fake-d1";
+import { ADMIN_PASSCODE, CONTROL_HOST, PUBLIC_HOST, extractCsrf, extractSetCookie, formRequest, makeEnv, request } from "./test-env";
+
+const ORIGIN = `http://${CONTROL_HOST}`;
+const LOGIN_OPTIONS = "/admin/login/passkey/options";
+const LOGIN = "/admin/login/passkey";
+const ADD_OPTIONS = "/admin/passkeys/options";
+const ADD = "/admin/passkeys";
+
+let db: FakeD1;
+let env: ControlEnv;
+
+beforeEach(() => {
+  db = createFakeD1();
+  env = makeEnv(db);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** One browser with its own session on the control origin. */
+class Browser {
+  cookie = "";
+  csrf = "";
+
+  static async open(): Promise<Browser> {
+    await db.prepare("DELETE FROM rate_limits").run(); // each browser stands for a new source
+    const browser = new Browser();
+    const page = await controlWorker.fetch(request(CONTROL_HOST, "/admin/login"), env);
+    browser.cookie = extractSetCookie(page);
+    browser.csrf = extractCsrf(await page.text());
+    return browser;
+  }
+
+  post(path: string, fields: Record<string, string> = {}, origin = ORIGIN): Promise<Response> {
+    return controlWorker.fetch(formRequest(CONTROL_HOST, path, { csrf: this.csrf, ...fields }, { origin, cookie: this.cookie }), env);
+  }
+
+  get(path: string): Promise<Response> {
+    return controlWorker.fetch(request(CONTROL_HOST, path, { cookie: this.cookie }), env);
+  }
+
+  async signedIn(): Promise<boolean> {
+    return (await this.get("/admin/tokens")).status === 200;
+  }
+
+  async challenge(path: string): Promise<string> {
+    const res = await this.post(path);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { challenge: string }).challenge;
+  }
+
+  async useOwnerLink(): Promise<this> {
+    expect((await this.post("/admin/owner-link", { secret: await newOwnerSecret() })).status).toBe(303);
+    return this;
+  }
+
+  async addPasskey(device: TestAuthenticator, label: string): Promise<void> {
+    const res = await this.post(ADD, { label, credential: device.create(await this.challenge(ADD_OPTIONS)) });
+    expect(res.status).toBe(303);
+  }
+}
+
+async function newOwnerSecret(): Promise<string> {
+  const secret = randomBytes(32).toString("base64url");
+  await db
+    .prepare("INSERT INTO owner_links (secret_hash, created_at, expires_at) VALUES (?, ?, ?)")
+    .bind(await hashHighEntropy(secret), new Date().toISOString(), new Date(Date.now() + 600_000).toISOString())
+    .run();
+  return secret;
+}
+
+function skipAhead(ms: number): void {
+  vi.useFakeTimers({ now: Date.now() + ms, toFake: ["Date"] });
+}
+
+describe("owner links", () => {
+  it("signs in once, and opening the page spends nothing", async () => {
+    const secret = await newOwnerSecret();
+    const [first, second] = [await Browser.open(), await Browser.open()];
+    for (let i = 0; i < 3; i++) expect((await first.get("/admin/owner-link")).status).toBe(200);
+    expect(await first.signedIn()).toBe(false);
+
+    const used = await first.post("/admin/owner-link", { secret });
+    expect(used.status).toBe(303);
+    expect(used.headers.get("Set-Cookie")).toContain("Max-Age=2592000");
+    expect(await first.signedIn()).toBe(true);
+
+    const again = await second.post("/admin/owner-link", { secret });
+    expect(again.status).toBe(401);
+    expect(await again.text()).toContain("already used or has expired");
+    expect(await second.signedIn()).toBe(false);
+  });
+
+  it("refuses wrong and expired secrets", async () => {
+    const secret = await newOwnerSecret();
+    const browser = await Browser.open();
+    for (const wrong of ["", "wrong", secret.slice(0, 42), await hashHighEntropy(secret)]) {
+      expect((await browser.post("/admin/owner-link", { secret: wrong })).status).toBe(401);
+    }
+    skipAhead(601_000);
+    expect((await browser.post("/admin/owner-link", { secret })).status).toBe(401);
+    expect(await browser.signedIn()).toBe(false);
+  });
+
+  it("needs the exact origin and a CSRF token, and a refused post spends nothing", async () => {
+    const secret = await newOwnerSecret();
+    const browser = await Browser.open();
+    expect((await browser.post("/admin/owner-link", { secret }, `http://${PUBLIC_HOST}`)).status).toBe(403);
+    expect((await browser.post("/admin/owner-link", { secret, csrf: "bad" })).status).toBe(403);
+    expect((await browser.post("/admin/owner-link", { secret })).status).toBe(303);
+  });
+
+  it("gives one session when used at the same time", async () => {
+    const secret = await newOwnerSecret();
+    const browsers: Browser[] = [];
+    for (let i = 0; i < 8; i++) browsers.push(await Browser.open());
+    await Promise.all(browsers.map((b) => b.post("/admin/owner-link", { secret })));
+    const signedIn = await Promise.all(browsers.map((b) => b.signedIn()));
+    expect(signedIn.filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe("passkey sign-in", () => {
+  it("replaces the passcode after the first passkey and keeps existing sessions", async () => {
+    const early = await Browser.open();
+    expect((await early.post("/admin/login", { passcode: ADMIN_PASSCODE })).status).toBe(303);
+    const device = new TestAuthenticator();
+    await early.addPasskey(device, "Laptop <b>");
+    expect(await early.signedIn()).toBe(true);
+    expect(await (await early.get("/admin/passkeys")).text()).toContain("Laptop &lt;b&gt;");
+
+    const browser = await Browser.open();
+    const page = await (await browser.get("/admin/login")).text();
+    expect(page).toContain("Sign in with a passkey");
+    expect(page).not.toContain('name="passcode"');
+    const right = await browser.post("/admin/login", { passcode: ADMIN_PASSCODE });
+    const wrong = await browser.post("/admin/login", { passcode: "guess" });
+    expect([right.status, wrong.status]).toEqual([403, 403]);
+    const body = await right.text();
+    expect(body).toContain("no longer signs you in");
+    // The refusal must not reveal whether the passcode was right.
+    expect(await wrong.text()).toBe(body);
+    expect(await browser.signedIn()).toBe(false);
+
+    const next = "/activate?code=ABCD-EFGH";
+    const res = await browser.post(LOGIN, { next, credential: device.get(await browser.challenge(LOGIN_OPTIONS)) });
+    expect(res.status).toBe(303);
+    expect(res.headers.get("Location")).toBe(next);
+    expect(await browser.signedIn()).toBe(true);
+  });
+
+  describe("refusals", () => {
+    let device: TestAuthenticator;
+    beforeEach(async () => {
+      device = new TestAuthenticator();
+      await (await (await Browser.open()).useOwnerLink()).addPasskey(device, "Laptop");
+    });
+
+    async function expectRefused(browser: Browser, credential: string): Promise<void> {
+      expect((await browser.post(LOGIN, { credential })).status).toBe(401);
+      expect(await browser.signedIn()).toBe(false);
+    }
+
+    it.each<[string, () => Partial<TestAuthenticator>]>([
+      ["wrong origin", () => ({ origin: `http://${PUBLIC_HOST}` })],
+      ["wrong port", () => ({ origin: `${ORIGIN}:8080` })],
+      ["wrong RP ID", () => ({ rpId: "localhost" })],
+      ["no user verification", () => ({ flags: USER_PRESENT })],
+      ["wrong key", () => ({ privateKey: new TestAuthenticator().privateKey })],
+      ["unknown passkey", () => ({ id: randomBytes(32) })],
+      ["copied passkey", () => ({ count: 0 })],
+    ])("%s", async (_, overrides) => {
+      const browser = await Browser.open();
+      await expectRefused(browser, device.with(overrides()).get(await browser.challenge(LOGIN_OPTIONS)));
+    });
+
+    it("wrong, missing, and another session's challenge", async () => {
+      const [browser, other] = [await Browser.open(), await Browser.open()];
+      await expectRefused(browser, device.get(randomBytes(32).toString("base64url")));
+      await browser.challenge(LOGIN_OPTIONS);
+      await expectRefused(browser, device.get(randomBytes(32).toString("base64url")));
+      await expectRefused(browser, device.get(await other.challenge(LOGIN_OPTIONS)));
+    });
+
+    it("expired challenge", async () => {
+      const browser = await Browser.open();
+      const answer = device.get(await browser.challenge(LOGIN_OPTIONS));
+      skipAhead(301_000);
+      await expectRefused(browser, answer);
+    });
+
+    it("reused challenge, even after a failed attempt", async () => {
+      const browser = await Browser.open();
+      const challenge = await browser.challenge(LOGIN_OPTIONS);
+      await expectRefused(browser, "{}");
+      await expectRefused(browser, device.get(challenge));
+    });
+
+    it("missing CSRF token", async () => {
+      const browser = await Browser.open();
+      browser.csrf = "";
+      expect((await browser.post(LOGIN_OPTIONS)).status).toBe(403);
+      expect((await browser.post(LOGIN)).status).toBe(403);
+    });
+  });
+});
+
+describe("managing passkeys", () => {
+  it.each<[string, Partial<TestAuthenticator>]>([
+    ["wrong origin", { origin: `http://${PUBLIC_HOST}` }],
+    ["wrong RP ID", { rpId: "localhost" }],
+    ["no user verification", { flags: USER_PRESENT }],
+  ])("refuses to add one with %s", async (_, overrides) => {
+    const browser = await (await Browser.open()).useOwnerLink();
+    const credential = new TestAuthenticator().with(overrides).create(await browser.challenge(ADD_OPTIONS));
+    expect((await browser.post(ADD, { label: "x", credential })).status).toBe(400);
+    expect(await listPasskeys(db)).toHaveLength(0);
+  });
+
+  it("refuses wrong, reused, sign-in, and expired challenges", async () => {
+    const browser = await (await Browser.open()).useOwnerLink();
+    const device = new TestAuthenticator();
+    const challenge = await browser.challenge(ADD_OPTIONS);
+    for (const value of [randomBytes(32).toString("base64url"), challenge, await browser.challenge(LOGIN_OPTIONS)]) {
+      expect((await browser.post(ADD, { label: "x", credential: device.create(value) })).status).toBe(400);
+    }
+    const credential = device.create(await browser.challenge(ADD_OPTIONS));
+    skipAhead(301_000);
+    expect((await browser.post(ADD, { label: "x", credential })).status).toBe(400);
+    expect(await listPasskeys(db)).toHaveLength(0);
+  });
+
+  it("needs an owner session, the exact origin, and a CSRF token", async () => {
+    const admin = await (await Browser.open()).useOwnerLink();
+    await admin.addPasskey(new TestAuthenticator(), "One");
+    await admin.addPasskey(new TestAuthenticator(), "Two");
+    const visitor = await Browser.open();
+    for (const path of [ADD_OPTIONS, ADD, `${ADD}/${(await listPasskeys(db))[0]!.id}/remove`]) {
+      const signedOut = await visitor.post(path, { label: "x" });
+      expect(signedOut.status).toBe(303);
+      expect(signedOut.headers.get("Location")).toContain("/admin/login");
+      expect((await admin.post(path, { label: "x", csrf: "" })).status).toBe(403);
+      expect((await admin.post(path, { label: "x", csrf: visitor.csrf })).status).toBe(403);
+      expect((await admin.post(path, { label: "x" }, `http://${PUBLIC_HOST}`)).status).toBe(403);
+    }
+    expect(await listPasskeys(db)).toHaveLength(2);
+  });
+
+  it("keeps the last passkey", async () => {
+    const browser = await (await Browser.open()).useOwnerLink();
+    await browser.addPasskey(new TestAuthenticator(), "One");
+    const first = (await listPasskeys(db))[0]!.id;
+    const refused = await browser.post(`${ADD}/${first}/remove`);
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("Add another passkey");
+    await browser.addPasskey(new TestAuthenticator(), "Two");
+    expect((await browser.post(`${ADD}/${first}/remove`)).status).toBe(303);
+    const [left, ...rest] = await listPasskeys(db);
+    expect([left!.label, rest.length]).toEqual(["Two", 0]);
+    expect(await removePasskey(db, left!.id, CONTROL_HOST)).toBe("last");
+  });
+
+  it("lists a passkey from an old address without bringing the passcode back", async () => {
+    await addPasskey(db, {
+      id: "old", credentialId: "b2xk", publicKey: "a2V5", rpId: "old.example.com", label: "Old",
+      signCount: 0, backupEligible: false, createdAt: new Date().toISOString(), lastUsedAt: null,
+    });
+    const browser = await Browser.open();
+    expect((await browser.post("/admin/login", { passcode: ADMIN_PASSCODE })).status).toBe(403);
+    await browser.useOwnerLink();
+    expect((await browser.post(`${ADD}/old/remove`)).status).toBe(409);
+    await browser.addPasskey(new TestAuthenticator(), "New");
+    expect(await (await browser.get(ADD)).text()).toContain("Made for old.example.com");
+    const current = (await listPasskeys(db)).find((p) => p.id !== "old")!.id;
+    expect((await browser.post(`${ADD}/${current}/remove`)).status).toBe(409);
+    expect((await browser.post(`${ADD}/old/remove`)).status).toBe(303);
+  });
+});
+
+describe("limits, scripts, and upgrades", () => {
+  it.each([
+    ["/admin/owner-link", 10],
+    [LOGIN, 10],
+    [LOGIN_OPTIONS, 30],
+    [ADD, 20],
+    [`${ADD}/none/remove`, 20],
+  ])("rate limits %s after %i posts", async (path, limit) => {
+    const browser = await (await Browser.open()).useOwnerLink();
+    await db.prepare("DELETE FROM rate_limits").run();
+    for (let i = 0; i < limit; i++) expect((await browser.post(path)).status).not.toBe(429);
+    expect((await browser.post(path)).status).toBe(429);
+  });
+
+  it("serves one script, on the control origin only", async () => {
+    const script = await controlWorker.fetch(request(CONTROL_HOST, "/admin/sign-in.js"), env);
+    expect([script.status, script.headers.get("Content-Type")]).toEqual([200, "text/javascript; charset=utf-8"]);
+    expect((await controlWorker.fetch(request(PUBLIC_HOST, "/admin/sign-in.js"), env)).status).toBe(421);
+    const browser = await (await Browser.open()).useOwnerLink();
+    for (const path of ["/admin/login", "/admin/owner-link", ADD, "/admin/tokens", "/activate"]) {
+      const scripts = (await (await browser.get(path)).text()).match(/<script[^>]*>/g);
+      expect(scripts, path).toEqual(['<script src="/admin/sign-in.js" defer>']);
+    }
+  });
+
+  it("sweeps expired links and challenges", async () => {
+    await newOwnerSecret();
+    await (await Browser.open()).challenge(LOGIN_OPTIONS);
+    const count = async () =>
+      (await db.prepare("SELECT (SELECT count(*) FROM owner_links) + (SELECT count(*) FROM passkey_challenges) AS n").first<{ n: number }>())!.n;
+    await deleteExpiredAuth(db, new Date().toISOString());
+    expect(await count()).toBe(2);
+    await deleteExpiredAuth(db, new Date(Date.now() + 601_000).toISOString());
+    expect(await count()).toBe(0);
+  });
+
+  it("upgrades an older database with its devices and sessions intact", async () => {
+    db = createFakeD1((name) => name < "0003");
+    env = makeEnv(db);
+    const [created, expires] = ["2026-12-01T00:00:00.000Z", "2100-01-01T00:00:00.000Z"];
+    await db
+      .prepare(`INSERT INTO api_tokens (id, token_hash, display_prefix, device_label, scopes, created_at, expires_at) VALUES ('t', ?, 'waymark_t', 'Old laptop', 'pages:read', ?, ?)`)
+      .bind(await hashHighEntropy("waymark_t.secret"), created, expires)
+      .run();
+    await db
+      .prepare(`INSERT INTO admin_sessions (id, session_hash, authenticated, created_at, expires_at) VALUES ('s', ?, 1, ?, ?)`)
+      .bind(await hashLowEntropy(ADMIN_PASSCODE, "old-session"), created, expires)
+      .run();
+    db.migrate((name) => name >= "0003");
+
+    const old = new Browser();
+    old.cookie = "waymark_admin=old-session";
+    const check = async () => {
+      const token = request(CONTROL_HOST, "/api/auth", { headers: { Authorization: "Bearer waymark_t.secret" } });
+      expect((await controlWorker.fetch(token, env)).status).toBe(200);
+      expect(await old.signedIn()).toBe(true);
+    };
+    await check();
+    const browser = await Browser.open();
+    expect((await browser.post("/admin/login", { passcode: ADMIN_PASSCODE })).status).toBe(303);
+    await browser.addPasskey(new TestAuthenticator(), "Laptop");
+    await check();
+  });
+});

@@ -36,6 +36,7 @@ import type {
   GrantLookupOutcome,
   Page,
   PageMeta,
+  Passkey,
   PollOutcome,
 } from "./types";
 import { ConflictError, NotFoundError } from "./types";
@@ -198,6 +199,8 @@ export async function deleteExpiredAuth(db: D1Like, nowIsoValue: string): Promis
     `DELETE FROM device_authorizations WHERE expires_at <= ?`,
     `DELETE FROM api_tokens WHERE expires_at <= ?`,
     `DELETE FROM admin_sessions WHERE expires_at <= ?`,
+    `DELETE FROM passkey_challenges WHERE expires_at <= ?`,
+    `DELETE FROM owner_links WHERE expires_at <= ?`,
   ]) {
     const result = await db.prepare(q).bind(nowIsoValue).run();
     total += result.meta.changes ?? 0;
@@ -492,4 +495,126 @@ export async function authenticateAdminSession(db: D1Like, id: string, expiresAt
 
 export async function deleteAdminSession(db: D1Like, id: string): Promise<void> {
   await db.prepare(`DELETE FROM admin_sessions WHERE id = ?`).bind(id).run();
+}
+
+// --- passkeys and owner links ----------------------------------------------------
+// Ports internal/store/passkeys.go. Each db.batch() below is one transaction.
+
+export async function listPasskeys(db: D1Like): Promise<Passkey[]> {
+  const result = await db
+    .prepare(
+      `SELECT id, credential_id, public_key, rp_id, label, sign_count, backup_eligible, created_at, last_used_at
+       FROM passkeys ORDER BY created_at`,
+    )
+    .all<Record<string, unknown>>();
+  return (result.results ?? []).map((row) => ({
+    id: String(row.id),
+    credentialId: String(row.credential_id),
+    publicKey: String(row.public_key),
+    rpId: String(row.rp_id),
+    label: String(row.label),
+    signCount: Number(row.sign_count),
+    backupEligible: toBool(row.backup_eligible),
+    createdAt: String(row.created_at),
+    lastUsedAt: row.last_used_at == null ? null : String(row.last_used_at),
+  }));
+}
+
+/** Returns false when the credential is already stored. */
+export async function addPasskey(db: D1Like, p: Passkey): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `INSERT INTO passkeys (id, credential_id, public_key, rp_id, label, sign_count, backup_eligible, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(credential_id) DO NOTHING`,
+    )
+    .bind(p.id, p.credentialId, p.publicKey, p.rpId, p.label, p.signCount, p.backupEligible ? 1 : 0, p.createdAt)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+/** Deletes a passkey only while another one for rpId remains. The check is part
+ * of the DELETE, so two removals at once can't leave none. */
+export async function removePasskey(db: D1Like, id: string, rpId: string): Promise<"removed" | "last" | "not_found"> {
+  const result = await db
+    .prepare(`DELETE FROM passkeys WHERE id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE id <> ? AND rp_id = ?)`)
+    .bind(id, id, rpId)
+    .run();
+  if (result.meta.changes ?? 0) return "removed";
+  return (await db.prepare(`SELECT 1 AS n FROM passkeys WHERE id = ?`).bind(id).first()) ? "last" : "not_found";
+}
+
+/** Records the use of a verified passkey and authenticates the session. Returns
+ * false if the passkey was removed meanwhile. */
+export async function signInWithPasskey(
+  db: D1Like,
+  id: string,
+  signCount: number,
+  sessionId: string,
+  now: string,
+  sessionExpiresAt: string,
+): Promise<boolean> {
+  const [, session] = await db.batch([
+    db.prepare(`UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?`).bind(signCount, now, id),
+    db
+      .prepare(
+        `UPDATE admin_sessions SET authenticated = 1, expires_at = ?
+         WHERE id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE id = ?)`,
+      )
+      .bind(sessionExpiresAt, sessionId, id),
+  ]);
+  return (session?.meta.changes ?? 0) > 0;
+}
+
+/** Keeps one open challenge per session and purpose. */
+export async function savePasskeyChallenge(
+  db: D1Like,
+  sessionId: string,
+  purpose: "login" | "register",
+  challenge: string,
+  expiresAt: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO passkey_challenges (session_id, purpose, challenge, expires_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(session_id, purpose) DO UPDATE SET challenge = excluded.challenge, expires_at = excluded.expires_at`,
+    )
+    .bind(sessionId, purpose, challenge, expiresAt)
+    .run();
+}
+
+/** Returns the open challenge and deletes it in the same statement, so any
+ * attempt uses it up, including a failed one. */
+export async function takePasskeyChallenge(
+  db: D1Like,
+  sessionId: string,
+  purpose: "login" | "register",
+  now: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare(`DELETE FROM passkey_challenges WHERE session_id = ? AND purpose = ? RETURNING challenge, expires_at`)
+    .bind(sessionId, purpose)
+    .first<{ challenge: string; expires_at: string }>();
+  return row && row.expires_at > now ? row.challenge : null;
+}
+
+/** Authenticates the session and deletes the link in one transaction, so a link
+ * can sign in only one session. Returns false for a used, expired, or unknown
+ * link. scripts/owner-link.mjs creates the rows. */
+export async function useOwnerLink(
+  db: D1Like,
+  secretHash: string,
+  sessionId: string,
+  now: string,
+  sessionExpiresAt: string,
+): Promise<boolean> {
+  const [session] = await db.batch([
+    db
+      .prepare(
+        `UPDATE admin_sessions SET authenticated = 1, expires_at = ?
+         WHERE id = ? AND EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ?)`,
+      )
+      .bind(sessionExpiresAt, sessionId, secretHash, now),
+    db.prepare(`DELETE FROM owner_links WHERE secret_hash = ?`).bind(secretHash),
+  ]);
+  return (session?.meta.changes ?? 0) > 0;
 }

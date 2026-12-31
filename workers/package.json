@@ -6,6 +6,7 @@
   "description": "Cloudflare Workers + D1 port of the Waymark control and content servers.",
   "scripts": {
     "configure": "node scripts/configure.mjs",
+    "owner-link": "node scripts/owner-link.mjs",
     "postinstall": "node scripts/embed-theme.mjs",
     "generate:theme": "node scripts/embed-theme.mjs",
     "typecheck": "tsc --noEmit",
@@ -18,6 +19,9 @@
     "deploy:content": "npm run generate:theme && wrangler deploy -c wrangler.content.toml",
     "d1:migrate:local": "wrangler d1 migrations apply waymark --local -c wrangler.control.toml",
     "d1:migrate:remote": "wrangler d1 migrations apply waymark --remote -c wrangler.control.toml"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "^14.2.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260712.1",

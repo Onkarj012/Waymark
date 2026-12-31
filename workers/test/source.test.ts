@@ -57,7 +57,7 @@ function expectSourceHeaders(response: Response): void {
   expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
   expect(response.headers.get("Referrer-Policy")).toBe("same-origin");
   expect(response.headers.get("Content-Security-Policy")).toBe(
-    "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src http://control.localhost/admin/sign-in.js; connect-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   );
   expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
 }
