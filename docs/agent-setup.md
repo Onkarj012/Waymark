@@ -25,6 +25,8 @@ running `configure`. Default to the free addresses.
 - **The admin passcode.** The owner creates it, stores it, and types it at the
   `wrangler secret put` prompt and in the browser. Never ask for it, and never
   run the command that generates it, because its output would reach you.
+- **Owner links.** Never run `npm run owner-link` or `server owner-link` yourself.
+  Whoever sees the link can become the owner.
 - **Browser approvals**, both `wrangler login` and `waymark login`. Give the
   owner the link and wait. Both commands print a link and then keep running, so
   start them in the background, read the link from the output, and leave them

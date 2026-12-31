@@ -1,8 +1,8 @@
 # Device Authorization
 
 Waymark implements owner-approved device authorization for the `waymark`
-CLI. An agent receives a scoped, revocable token without learning the deployment
-admin passcode.
+CLI. An agent receives a scoped, revocable token and never holds an owner
+credential.
 
 ## Security Boundary
 
@@ -20,6 +20,26 @@ cookie are accepted only on the control origin. Public content is served only
 on the content origin. Unknown or misdirected hosts receive HTTP 421. `/healthz`
 works on every host for platform health checks.
 
+## Owner Sign-In
+
+The owner signs in on the control origin in one of three ways. Each starts a
+30-day session in that browser.
+
+- **Passkey.** Bound to the exact control hostname, never a parent domain, so a
+  published page can't ask for it. User verification (fingerprint, face, or PIN)
+  is required. Add and remove passkeys at `/admin/passkeys`. The last one that
+  works can't be removed until another is added.
+- **Owner link.** `npm run owner-link` in `workers/`, or `server owner-link` for
+  the Go server, makes a link that works once within 10 minutes. The secret sits
+  after `#`, so it never reaches a server log. Opening the page doesn't use the
+  link up. Pressing its button does. The database keeps only a SHA-256 hash.
+- **Passcode.** `WAYMARK_ADMIN_PASSCODE` signs the owner in only while no passkey
+  exists. After that the server refuses it, even when it is right. It stays the
+  signing key, so existing sessions and device tokens carry over.
+
+A passkey challenge is random, lasts 5 minutes, belongs to one session, and is
+deleted by the first attempt that uses it.
+
 ## CLI Flow
 
 ```bash
@@ -29,7 +49,7 @@ waymark login --server https://pages.example.com
 1. The CLI reads `/.well-known/waymark` from either configured origin.
 2. It generates a 256-bit device secret and requests a ten-minute grant.
 3. It prints the activation URL and an eight-character user code.
-4. The owner opens the control URL, signs in, reviews the device label and
+4. The owner opens the control URL, signs in as above, reviews the device label and
    scopes, then approves or denies it.
 5. The CLI polls at the server-provided interval and saves the returned token.
 
@@ -55,15 +75,19 @@ form requires an HMAC CSRF token bound to the session and an exact control-origi
 `Origin` header.
 
 The database stores only SHA-256 hashes of high-entropy device and API secrets.
-User-code, source, and session lookup values use HMAC-SHA256 keyed by the admin
-passcode. Changing the admin passcode invalidates pending codes and sessions.
+User-code, source, and session lookup values use HMAC-SHA256 keyed by
+`WAYMARK_ADMIN_PASSCODE`. Changing it invalidates pending codes and sessions, but
+not passkeys, owner links, or device tokens.
 
 ## Abuse Controls
 
 - Device grants expire after 10 minutes.
 - Polling begins at 5 seconds and progressively slows premature clients.
-- Creation, polling, code lookup, and admin login are rate limited.
+- Creation, polling, code lookup, passcode and passkey sign-in, owner links, and
+  passkey changes are rate limited.
 - Pending grants are capped per source and per instance.
+- The CSP allows one script by its full address, `/admin/sign-in.js` on the
+  control origin. Inline and third-party scripts are blocked.
 - Control responses are non-cacheable and include a restrictive CSP,
   `Referrer-Policy: same-origin`, framing protection, and MIME sniffing
   protection.
@@ -78,4 +102,5 @@ CONTROL_BASE_URL=http://control.localhost:8080
 ```
 
 Plain HTTP is accepted only for `localhost`, `*.localhost`, and IP loopback
-origins. Production origins must use HTTPS.
+origins. Production origins must use HTTPS. Passkeys work on `*.localhost` names
+but not on IP addresses.

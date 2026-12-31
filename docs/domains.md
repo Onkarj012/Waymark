@@ -67,7 +67,11 @@ Run these from `workers/`, in the checkout you deploy from.
    ```
 
 4. Open an old link. It should land on the new address.
-5. If the control address changed, sign in again on every computer. Saved
+5. If the control address changed, your passkeys stop working, because each one
+   is tied to the address it was made for. Run `npm run owner-link`, sign in, and
+   add a new passkey. You can then remove the old ones. If you move back, the old
+   ones work again.
+6. If the control address changed, sign in again on every computer. Saved
    access only works with the address it was made for, and the CLI doesn't
    follow redirects. Send the new address to anyone who uses the instance:
 
@@ -75,7 +79,7 @@ Run these from `workers/`, in the checkout you deploy from.
    waymark login --server https://pages.example.com
    ```
 
-6. Update `WAYMARK_URL` and `WAYMARK_TOKEN` in any CI that uses them, then
+7. Update `WAYMARK_URL` and `WAYMARK_TOKEN` in any CI that uses them, then
    revoke the old devices at `/admin/tokens` on the control address.
 
 A new certificate can take a few minutes. Until it is ready, the new address
@@ -126,7 +130,10 @@ don't know about the new address, so links that use it would stop working.
    docker compose restart caddy
    ```
 
-5. Open an old link, then sign in again on every computer.
+5. Open an old link.
+6. If the control address changed, your passkeys stop working. Run
+   `docker compose exec waymark /app/server owner-link`, sign in, and add a new
+   passkey. Then sign in again on every computer.
 
 ## For agents and scripts
 
@@ -145,6 +152,7 @@ npm run -s configure -- --pages-host pages.example.com \
 | `dry_run` | `true` when nothing was written |
 | `files` | Each config's `path`, `backup`, and the lines `removed` and `added` |
 | `redirects` | Each old address and where it now goes |
+| `warnings` | What stops working, such as passkeys after a control address change |
 | `next` | The commands to run next, in order |
 
 Show the owner the dry run before writing, and get approval before you deploy.

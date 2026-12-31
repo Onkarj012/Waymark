@@ -23,10 +23,16 @@ Public page URLs are unguessable but are not access control. Anyone with a URL
 can view the page. Do not publish secrets or information that requires identity-
 based authorization.
 
-The management API uses finite-lived, scoped device tokens. The deployment
-admin passcode is used only by the control-origin browser login and is never
-returned to the CLI. Use HTTPS outside loopback development and rotate the
-admin passcode after suspected exposure.
+The management API uses finite-lived, scoped device tokens. The owner signs in
+on the control origin with a passkey or a one-time owner link. The deployment
+admin passcode signs the owner in only until the first passkey exists, and stays
+the key that signs sessions. It is never returned to the CLI. Use HTTPS outside
+loopback development and rotate the passcode after suspected exposure.
+
+Whoever can write to the database can become the owner. On Cloudflare that is
+anyone with D1 write access to the account. With the Go server it is anyone who
+can run commands on the host or in the container. Treat an unused owner link
+like a password.
 
 ## Browser Authentication
 
@@ -38,12 +44,14 @@ host with HTTP 421. See [`docs/device-authorization.md`](docs/device-authorizati
 The free Workers setup uses
 `waymark-control.<account>.workers.dev` and
 `waymark-content.<account>.workers.dev`. These are different origins but
-same-site siblings under the account's subdomain. Sibling custom hosts such
+same-site siblings under the account's subdomain. Passkeys are bound to the full
+control hostname, so neither the content Worker nor another account's Worker can
+request them. Sibling custom hosts such
 as `control.example.com` and `pages.example.com` are also same-site.
 `SameSite` cookies alone do not protect administration from active HTML on a
 sibling host. Keep HTTPS host-only `__Host-` admin cookies without a `Domain`
 attribute, exact control-origin validation and CSRF tokens on admin posts,
-and host gating. Never merge these hosts behind one public origin or forward
+and host gating. The control CSP allows one script, `/admin/sign-in.js`. Never merge these hosts behind one public origin or forward
 control credentials to the content Worker.
 
 See the [Workers setup guide](docs/self-hosting/cloudflare-workers.md#address-security)

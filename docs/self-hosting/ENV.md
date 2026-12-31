@@ -16,14 +16,18 @@ Source: `cmd/server/main.go`.
 
 | Variable | Required? | Default | How to set | Notes |
 |---|---|---|---|---|
-| `WAYMARK_ADMIN_PASSCODE` | **Required** | none — server exits with `WAYMARK_ADMIN_PASSCODE is required` if empty | env | Owner secret for the control-origin browser sign-in (device authorization approval, admin UI). Never reaches the CLI. Generate with `openssl rand -base64 48`. |
+| `WAYMARK_ADMIN_PASSCODE` | **Required** | none — server exits with `WAYMARK_ADMIN_PASSCODE is required` if empty | env | Signs the owner in to the control origin until the first passkey exists, then is refused as a sign-in. Always the key that signs sessions and codes, so keep it set. Never reaches the CLI. Generate with `openssl rand -base64 48`. |
 | `PUBLIC_BASE_URL` | **Required** | none | env | Origin that serves published pages, e.g. `https://pages.example.com`. Must differ from `CONTROL_BASE_URL` (enforced at startup). |
 | `CONTROL_BASE_URL` | **Required** | none | env | Origin that serves the API and admin UI, e.g. `https://control.example.com`. Must differ from `PUBLIC_BASE_URL`. |
 | `WAYMARK_TOKEN_TTL_DAYS` | Optional | `90` | env | Device API token lifetime in days. Must parse as an integer in `1..365` or the server exits at startup. |
 | `WAYMARK_TRUST_FORWARDED_IP` | Optional | `"false"` | env | Only the literal string `"true"` enables trusting a valid `X-Real-IP` for rate-limit keying. Set it only when a trusted reverse proxy overwrites that header with the genuine client address; otherwise the server uses the TCP peer address. |
 | `DB_PATH` | Optional | `./waymark.db` | env | Path to the SQLite database file (pure-Go SQLite, no CGo). On Railway or similar, point this at a mounted persistent volume. |
 | `PORT` | Optional | `8080` | env | TCP port the HTTP server listens on. |
+| `SSH_CONNECTION`, `DISPLAY`, `WAYLAND_DISPLAY` | Optional | unset | set by your system | Read only by `server owner-link`, to decide whether to open a browser or print the link. |
 | `RAILWAY_ENVIRONMENT_ID` | Optional | unset | env | Injected by Railway. It does not change forwarded-IP trust; use `WAYMARK_TRUST_FORWARDED_IP` to opt in. |
+
+`server owner-link` reads `DB_PATH` and `CONTROL_BASE_URL`. Give it the same values
+as the running server.
 
 ## Cloudflare Workers — control worker
 

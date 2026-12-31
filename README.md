@@ -89,8 +89,8 @@ Run the same command after each upgrade.
 - **Devices** are computers the owner has approved. A device with write access
   can change or delete **every** page on the instance, so approve only people
   you trust.
-- **The owner** holds the admin passcode, approves devices in a browser, and
-  can revoke them.
+- **The owner** signs in with a passkey, approves devices in a browser, and can
+  revoke them.
 
 Waymark is built for one owner and a few trusted people. It has no accounts or
 public sign-up. [SECURITY.md](SECURITY.md) explains the security model.

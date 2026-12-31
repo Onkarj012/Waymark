@@ -44,6 +44,14 @@ The instance moved to a new address. Ask the owner for it, then run
 **`device authorization expired`**
 The code lasts ten minutes. Run `waymark login` again and approve it sooner.
 
+**`The passcode no longer signs you in`**
+You have added a passkey, so only passkeys and owner links work now. See
+[Lost access](operations.md#lost-access).
+
+**The browser offers no passkey, or says it didn't work**
+The passkey may be on another device, or made for an older control address. See
+[Lost access](operations.md#lost-access).
+
 **The owner page says there were too many attempts**
 Wait 15 minutes. If it happens to everyone at once on Docker, the server is
 probably seeing one address for all visitors. See the `X-Real-IP` line in the
@@ -91,8 +99,8 @@ sign-in and the API use the control address. Check `PUBLIC_BASE_URL` and
 Set the passcode as in
 [step 5 of the Cloudflare guide](self-hosting/cloudflare-workers.md#5-set-the-admin-passcode).
 
-**Pages work but uploads fail after an upgrade**
-The new table is missing. Run `npm run d1:migrate:remote` from `workers/`.
+**Pages work but uploads or sign-in fail after an upgrade**
+A new table is missing. Run `npm run d1:migrate:remote` from `workers/`.
 
 **A new domain shows a security error**
 The certificate may still be on its way. Wait a few minutes. If it continues,

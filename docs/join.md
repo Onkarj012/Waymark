@@ -31,7 +31,7 @@ no `shasum`, use `sha256sum -c -` in its place.
 [releases page](https://github.com/Onkarj012/Waymark/releases). Windows builds
 have not been tested on Windows yet.
 
-**With Go 1.25 or newer:**
+**With Go 1.26 or newer:**
 
 ```bash
 go install github.com/Onkarj012/Waymark/cmd/waymark@v0.4.0
