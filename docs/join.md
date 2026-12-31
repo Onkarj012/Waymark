@@ -10,8 +10,17 @@ first.
 
 ## 1. Install the CLI
 
-**macOS and Linux.** This downloads the release, checks it, and installs it in
-`~/.local/bin`:
+**macOS and Linux.** This downloads the latest release, checks it, and installs it
+in `~/.local/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh
+```
+
+To add the agent skill at the same time, end the line with `| sh -s -- claude`,
+`| sh -s -- codex`, or both names.
+
+**By hand**, to see each step or pick a version:
 
 ```bash
 VERSION=0.1.0

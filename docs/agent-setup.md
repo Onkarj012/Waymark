@@ -4,6 +4,19 @@ For an AI agent asked to set up Waymark from this repository. The guides below
 hold the commands. This page says which one to follow, what only the owner may
 do, and when you are finished.
 
+The guides use the `waymark` command. If it isn't there, look in
+`~/.local/bin/waymark`. Once the user has picked a path, install it with the skill
+for the agent you are:
+
+- **Claude Code**, or **Codex** with `codex` at the end. On macOS and Linux:
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Onkarj012/Waymark/main/install.sh | sh -s -- claude
+  ```
+
+- **Any other agent.** Leave out `-s -- claude`, then run
+  `npx skills add Onkarj012/Waymark`.
+
 ## 1. Pick the path
 
 Ask the user which applies, unless they already said. Ask one question at a
@@ -18,7 +31,8 @@ time.
 | An instance exists and needs an upgrade | [Look after your instance](operations.md#upgrade) |
 
 For a new Cloudflare instance, ask whether they want their own domain. Default to
-the free addresses. Then, from `workers/`:
+the free addresses. Clone the release as the guide shows, into a folder the owner
+will keep, because upgrades need it. Then, from `workers/`:
 
 1. Run `npm ci`, then `npm run -s setup -- --dry-run --json`. If `ok` is `false`,
    `error` says what is missing. Ask the owner for it, add it to the command, and

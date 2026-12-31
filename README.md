@@ -23,6 +23,18 @@ be anything a browser shows: a report, a chart, a map, a 3D model, a slide deck.
 **Anyone with a page's link can read it.** Links are hard to guess and hidden
 from search engines, but there is no login on a page. Don't publish secrets.
 
+## Try it
+
+Paste this into Claude Code, Codex, T3 Code, Cursor or any other coding agent:
+
+```text
+Set up Waymark for me. Follow https://github.com/Onkarj012/Waymark/blob/main/docs/agent-setup.md and ask me before you create or publish anything.
+```
+
+Your agent installs what it needs and walks you through the rest. You need a free
+[Cloudflare account](https://dash.cloudflare.com/sign-up), or an invite to a
+Waymark that someone already runs. To do it yourself, pick a guide below.
+
 ## Which one are you?
 
 | You want to | Read |
@@ -33,9 +45,6 @@ from search engines, but there is no login on a page. Don't publish secrets.
 | Use your own domain, now or later | [Choose and change your domain](docs/domains.md) |
 | Upgrade, back up, or remove a lost device | [Look after your instance](docs/operations.md) |
 | Fix something | [Fix problems](docs/troubleshooting.md) |
-
-**Setting this up with an AI agent?** Give it this repository's URL and ask it
-to follow [docs/agent-setup.md](docs/agent-setup.md).
 
 ## Publish a page
 
@@ -74,7 +83,7 @@ Other everyday commands, with flags always before the page ID:
 ## Let your agent publish
 
 The CLI includes a skill that teaches an agent when to publish and how to build
-a good page. Install it for the client you use:
+a good page. If you didn't install it above, run the line for your client:
 
 ```bash
 waymark skill install --client claude   # Claude Code
