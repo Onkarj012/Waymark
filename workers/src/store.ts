@@ -41,6 +41,10 @@ export function nowIso(d: Date = new Date()): string {
   return d.toISOString();
 }
 
+// D1's own clock in our time format. A bound time is read before the statement
+// waits its turn, so an expiry could pass unnoticed.
+const DB_NOW = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+
 function toBool(v: unknown): boolean {
   return Number(v) !== 0;
 }
@@ -409,12 +413,29 @@ export async function apiTokenByHash(db: D1Like, hash: string, now: string): Pro
   return row ? rowToToken(row) : null;
 }
 
-export async function touchApiToken(db: D1Like, id: string, now: string): Promise<void> {
-  const cutoff = new Date(new Date(now).getTime() - 5 * 60 * 1000).toISOString();
-  await db
-    .prepare(`UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)`)
-    .bind(now, id, cutoff)
-    .run();
+const DAY_MS = 86_400_000;
+
+/** Records a use of the token and moves its expiry to now plus ttlDays, never
+ * earlier. Returns the expiry. The checks are part of the UPDATE, so parallel
+ * requests write once, and a token that was revoked or ran out since it was read
+ * stays that way. UseAPIToken() in internal/store/auth.go runs the same statement. */
+export async function useApiToken(db: D1Like, token: APIToken, now: string, ttlDays: number): Promise<string> {
+  // How long the last write covers further use. Lifetimes under two days need
+  // more than one write a day, or daily use could miss the end.
+  const interval = Math.min(DAY_MS, (ttlDays * DAY_MS) / 2);
+  const from = (ms: number) => new Date(Date.parse(now) + ms).toISOString();
+  const usedBefore = from(-interval);
+  const endsBefore = from(ttlDays * DAY_MS - interval);
+  if (token.lastUsedAt && token.lastUsedAt > usedBefore && token.expiresAt > endsBefore) return token.expiresAt;
+  const row = await db
+    .prepare(
+      `UPDATE api_tokens SET last_used_at = ?1, expires_at = max(expires_at, ?2)
+       WHERE id = ?3 AND revoked_at IS NULL AND expires_at > ?1 AND expires_at > ${DB_NOW}
+       AND (last_used_at IS NULL OR last_used_at <= ?4 OR expires_at <= ?5) RETURNING expires_at`,
+    )
+    .bind(now, from(ttlDays * DAY_MS), token.id, usedBefore, endsBefore)
+    .first<{ expires_at: string }>();
+  return row?.expires_at ?? token.expiresAt;
 }
 
 export async function revokeApiToken(db: D1Like, id: string, now: string): Promise<void> {
@@ -473,10 +494,6 @@ export async function adminSessionByHash(db: D1Like, hash: string, now: string):
     expiresAt: String(row.expires_at),
   };
 }
-
-// D1's own clock in our time format. A bound time is read before the statement
-// waits its turn, so an expiry could pass unnoticed.
-const DB_NOW = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 /** Authenticates the session if it hasn't expired, still has its old secret, and
  * the SQL condition holds. Everything is one UPDATE, so nothing can change in between. */

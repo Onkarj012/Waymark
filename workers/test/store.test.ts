@@ -20,7 +20,6 @@ import {
   pollDeviceAuthorization,
   revokeApiToken,
   savePage,
-  touchApiToken,
   signInWithPasscode,
 } from "../src/store";
 import { NotFoundError, type APIToken, type D1Like, type D1PreparedLike, type DeviceAuthorization, type Page } from "../src/types";
@@ -309,28 +308,6 @@ describe("api tokens", () => {
     await revokeApiToken(db, "t1", nowIso());
     expect(await apiTokenByHash(db, "hash-1", nowIso())).toBeNull();
     await expect(revokeApiToken(db, "t1", nowIso())).rejects.toBeInstanceOf(NotFoundError);
-  });
-
-  it("touchApiToken only updates last_used_at once per 5-minute window", async () => {
-    const now = nowIso();
-    const grant = makeGrant({ id: "g2", deviceCodeHash: "g2-code", userCodeHash: "g2-user" });
-    await createDeviceAuthorization(db, grant, 5, 50);
-    await decideDeviceAuthorization(db, grant.userCodeHash, "approved", now);
-    await pollDeviceAuthorization(db, grant.deviceCodeHash, grant.deviceSecretHash, now, {
-      id: "t2",
-      tokenHash: "hash-2",
-      displayPrefix: "waymark_t2",
-      deviceLabel: "d",
-      scopes: "pages:read",
-      createdAt: now,
-      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-      lastUsedAt: null,
-      revokedAt: null,
-    });
-    await touchApiToken(db, "t2", now);
-    const tokens = await listApiTokens(db);
-    const touched = tokens.find((t) => t.id === "t2");
-    expect(touched?.lastUsedAt).toBe(now);
   });
 });
 

@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"runtime"
-	"time"
 
 	"github.com/Onkarj012/Waymark/internal/store"
 	"github.com/Onkarj012/Waymark/internal/web"
@@ -54,35 +51,4 @@ func ownerLink(args []string, out io.Writer, open func(string) error) error {
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, link)
 	return nil
-}
-
-// openBrowser fails when there is no local screen to open the link on.
-func openBrowser(link string) error {
-	if os.Getenv("SSH_CONNECTION") != "" {
-		return errors.New("remote session")
-	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", link)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", link)
-	default:
-		if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-			return errors.New("no display")
-		}
-		cmd = exec.Command("xdg-open", link)
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	// Some openers stay running as long as the browser does.
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(3 * time.Second):
-		return nil
-	}
 }

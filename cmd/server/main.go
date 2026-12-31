@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Onkarj012/Waymark/internal/browser"
 	"github.com/Onkarj012/Waymark/internal/store"
 	"github.com/Onkarj012/Waymark/internal/web"
 )
@@ -33,7 +34,7 @@ func main() {
 		if os.Args[1] != "owner-link" {
 			log.Fatalf("unknown command %q: run server alone, or server owner-link", os.Args[1])
 		}
-		if err := ownerLink(os.Args[2:], os.Stdout, openBrowser); err != nil {
+		if err := ownerLink(os.Args[2:], os.Stdout, browser.Open); err != nil {
 			log.Fatalf("owner-link: %v", err)
 		}
 		return

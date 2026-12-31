@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -10,9 +11,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"os/exec"
+	"runtime"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Onkarj012/Waymark/internal/browser"
 )
 
 type discoveryResponse struct {
@@ -33,27 +42,63 @@ type deviceCodeResponse struct {
 	Interval                int    `json:"interval"`
 }
 
+// openBrowser is a variable so tests never open a real one.
+var openBrowser = browser.Open
+
+const maxDeviceLabelBytes = 120
+
+type loginOptions struct {
+	address    string
+	deviceName string
+	readOnly   bool
+	noBrowser  bool
+	force      bool
+}
+
 func cmdLogin(args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	serverFlag := fs.String("server", "", "content or control server URL (prompted if omitted)")
-	deviceName := fs.String("device-name", "", "label shown to the owner during approval")
-	readOnly := fs.Bool("read-only", false, "request only pages:read")
+	var options loginOptions
+	fs.StringVar(&options.address, "server", "", "instance address; the same as giving it as an argument")
+	fs.StringVar(&options.deviceName, "device-name", "", "name shown to the owner; default: this computer's name")
+	fs.BoolVar(&options.readOnly, "read-only", false, "request only pages:read")
+	fs.BoolVar(&options.noBrowser, "no-browser", false, "print the approval link without opening it")
+	fs.BoolVar(&options.force, "force", false, "connect again even if this computer already has access")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 {
-		return errors.New("login does not accept positional arguments")
+	if fs.NArg() > 1 {
+		return errors.New("login accepts one address")
 	}
-	return loginWithDevice(*serverFlag, *deviceName, *readOnly)
+	if fs.NArg() == 1 {
+		if options.address != "" {
+			return errors.New("give the address once, as an argument or with --server")
+		}
+		options.address = fs.Arg(0)
+	}
+	return loginWithDevice(options)
 }
 
-func loginWithDevice(serverValue, deviceName string, readOnly bool) error {
+// loginAddress turns what someone typed into a server URL. A bare host means
+// https, or http for this computer's own loopback names.
+func loginAddress(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value != "" && !strings.Contains(value, "://") {
+		scheme := "https://"
+		if u, err := url.Parse(scheme + value); err == nil && isLoopbackHost(u.Hostname()) {
+			scheme = "http://"
+		}
+		value = scheme + value
+	}
+	return normalizeServerURL(value)
+}
+
+func loginWithDevice(options loginOptions) error {
 	existing, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	server := firstNonEmpty(serverValue, os.Getenv("WAYMARK_URL"))
-	if server == "" {
+	address := firstNonEmpty(options.address, os.Getenv("WAYMARK_URL"))
+	if address == "" {
 		hint := ""
 		if existing.URL != "" {
 			hint = " [" + existing.URL + "]"
@@ -62,9 +107,9 @@ func loginWithDevice(serverValue, deviceName string, readOnly bool) error {
 		if err != nil {
 			return err
 		}
-		server = firstNonEmpty(value, existing.URL)
+		address = firstNonEmpty(value, existing.URL)
 	}
-	server, err = normalizeServerURL(server)
+	server, err := loginAddress(address)
 	if err != nil {
 		return err
 	}
@@ -85,29 +130,49 @@ func loginWithDevice(serverValue, deviceName string, readOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("server returned an unsafe control URL: %w", err)
 	}
-	if deviceName == "" {
-		host, hostErr := os.Hostname()
-		if hostErr != nil || strings.TrimSpace(host) == "" {
-			host = "this device"
-		}
-		deviceName = "waymark on " + host
+	scopes := []string{"pages:read", "pages:write"}
+	if options.readOnly {
+		scopes = []string{"pages:read"}
 	}
-	if len(deviceName) > 120 {
+
+	// The saved token goes only to the origin it was made for.
+	var replaced *client
+	if saved, err := normalizeServerURL(existing.URL); err == nil && saved == controlURL && existing.Token != "" {
+		old := &client{base: controlURL, token: existing.Token}
+		info, status, err := old.authInfo()
+		if err != nil || status != http.StatusUnauthorized {
+			replaced = old
+		}
+		if err == nil && status == http.StatusOK && !options.force && slices.Equal(info.Scopes, scopes) {
+			fmt.Printf("✓ This computer is already connected to %s as %q.\n", controlURL, info.Label)
+			fmt.Println("  To connect it again, use --force.")
+			return nil
+		}
+	}
+
+	if options.deviceName == "" {
+		host, _ := os.Hostname()
+		options.deviceName = deviceLabel(computerName(), host)
+	}
+	if len(options.deviceName) > maxDeviceLabelBytes {
 		return errors.New("--device-name must be 120 characters or fewer")
 	}
 	secret, err := randomDeviceSecret()
 	if err != nil {
 		return err
 	}
-	scopes := []string{"pages:read", "pages:write"}
-	if readOnly {
-		scopes = []string{"pages:read"}
-	}
-	code, err := requestDeviceCode(controlURL, secret, deviceName, scopes)
+	code, err := requestDeviceCode(controlURL, secret, options.deviceName, scopes)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Open this URL to approve the device:\n%s\n\nCode: %s\n\nWaiting for approval...\n", code.VerificationURIComplete, code.UserCode)
+	link, trusted := approvalLink(controlURL, code)
+	// Print before opening: the owner may approve on a phone, and an agent
+	// running this in the background needs the link at once.
+	fmt.Printf("The owner opens this link to approve this computer, on any device:\n%s\n\nCode: %s\nName: %s\n\nWaiting for approval...\n",
+		link, printable(code.UserCode), options.deviceName)
+	if trusted && !options.noBrowser {
+		_ = openBrowser(link) // the printed link is enough
+	}
 	token, err := pollDeviceToken(controlURL, code, secret)
 	if err != nil {
 		return err
@@ -117,7 +182,66 @@ func loginWithDevice(serverValue, deviceName string, readOnly bool) error {
 	}
 	fmt.Printf("✓ Logged in to %s\n", controlURL)
 	fmt.Printf("  saved to %s\n", configPath())
+	if replaced != nil {
+		if err := replaced.do(http.MethodPost, "/api/auth/revoke", map[string]any{}, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: this computer's old access could not be removed: %v\n  The owner can remove it at %s/admin/tokens\n", err, controlURL)
+		}
+	}
 	return nil
+}
+
+// approvalLink returns the server's approval link if it is on the control
+// origin, rebuilt so that it holds only URL-encoded text. Otherwise it returns
+// the plain approval page and false, and the link must not be opened.
+func approvalLink(controlURL string, code deviceCodeResponse) (string, bool) {
+	u, err := url.Parse(code.VerificationURIComplete)
+	if err == nil && u.User == nil {
+		if origin, err := normalizeServerURL(u.Scheme + "://" + u.Host); err == nil && origin == controlURL {
+			return origin + (&url.URL{Path: u.Path, RawQuery: u.Query().Encode()}).String(), true
+		}
+	}
+	return controlURL + "/activate?code=" + url.QueryEscape(code.UserCode), false
+}
+
+// computerName returns the name the owner gave this computer, such as "Asha's
+// laptop", or nothing where the system has none.
+func computerName() string {
+	var command []string
+	switch runtime.GOOS {
+	case "darwin":
+		command = []string{"scutil", "--get", "ComputerName"}
+	case "linux":
+		command = []string{"hostnamectl", "--pretty"}
+	default:
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, command[0], command[1:]...).Output()
+	if err != nil {
+		return ""
+	}
+	return string(output)
+}
+
+// deviceLabel picks the name the owner sees, within the server's length limit.
+func deviceLabel(name, hostname string) string {
+	label := firstNonEmpty(printable(name), strings.TrimSuffix(printable(hostname), ".local"), "this computer")
+	for len(label) > maxDeviceLabelBytes {
+		_, size := utf8.DecodeLastRuneInString(label)
+		label = label[:len(label)-size]
+	}
+	return label
+}
+
+// printable drops control characters, which could rewrite the terminal.
+func printable(value string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, value))
 }
 
 type discoveryStatusError struct{ status int }

@@ -4,7 +4,7 @@
 
 import { hashHighEntropy, hashLowEntropy, normalizeUserCode as normalizeCode } from "./crypto";
 import type { Credential, D1Like } from "./types";
-import { apiTokenByHash, touchApiToken } from "./store";
+import { apiTokenByHash, useApiToken } from "./store";
 
 export const DEVICE_GRANT_LIFETIME_SECONDS = 10 * 60;
 export const INITIAL_POLL_INTERVAL = 5;
@@ -42,24 +42,31 @@ export function validateScopes(input: string[] | undefined | null): string[] | n
 export const normalizeUserCode = normalizeCode;
 
 /** Verifies the bearer token on the request and returns its credential, or
- * null if missing/invalid/expired/revoked. Also opportunistically touches
- * last_used_at (throttled to once per 5 minutes, like the Go server). */
-export async function authenticate(db: D1Like, request: Request, now: string): Promise<Credential | null> {
+ * null if missing/invalid/expired/revoked. Using a token renews it. */
+export async function authenticate(
+  db: D1Like,
+  request: Request,
+  now: string,
+  ttlDays: number,
+): Promise<Credential | null> {
   const token = bearerToken(request);
   if (!token) return null;
   const hash = await hashHighEntropy(token);
   const stored = await apiTokenByHash(db, hash, now);
   if (!stored) return null;
-  const cutoff = new Date(new Date(now).getTime() - 5 * 60 * 1000).toISOString();
-  if (!stored.lastUsedAt || stored.lastUsedAt <= cutoff) {
-    await touchApiToken(db, stored.id, now);
+  let expiresAt = stored.expiresAt;
+  try {
+    expiresAt = await useApiToken(db, stored, now, ttlDays);
+  } catch (err) {
+    // The token is good even if renewing it fails, so the request goes on.
+    console.log(`renew device token: ${(err as Error).message}`);
   }
   return {
     kind: "device_token",
     tokenId: stored.id,
     label: stored.deviceLabel,
     scopes: splitScopes(stored.scopes),
-    expiresAt: stored.expiresAt,
+    expiresAt,
   };
 }
 
