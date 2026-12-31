@@ -8,7 +8,7 @@
 //
 // Usage:
 //
-//	waymark login   [--server URL]
+//	waymark login   [--read-only] [--force] [address]
 //	waymark create  --title "Title" [--slug s] [--ttl N] <file|->
 //	waymark list    [--limit N] [--json]
 //	waymark get     [--json] <id>
@@ -97,7 +97,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `waymark — publish HTML pages to Waymark
 
 Setup:
-  login   [--server URL] [--device-name NAME] [--read-only]
+  login   [--device-name NAME] [--read-only] [--no-browser] [--force] [ADDRESS]   connect this computer
   logout                            revoke device token and forget credentials
   status                            verify authentication and show token metadata
   doctor  [--server URL] [--json]     diagnose authentication and origin isolation
@@ -119,7 +119,8 @@ Assets (images, fonts, data, 3D models, media, scripts a page references):
   asset delete <id>                                               delete an asset
 
 Auth:
-  Normal login prints a browser verification URL and waits for owner approval.
+  "waymark login pages.example.com" prints an approval link, opens it in your
+  browser when it can, and waits for the owner. Access stays while you use it.
 
 Notes:
   • A page is one complete HTML document (doctype, html, head with viewport
@@ -433,7 +434,9 @@ func cmdStatus(args []string) error {
 		if len(info.Scopes) > 0 {
 			fmt.Printf("Scopes:      %s\n", strings.Join(info.Scopes, ", "))
 		}
-		if info.ExpiresAt != nil {
+		if info.RenewalDays > 0 {
+			fmt.Printf("Access:      %s\n", renewalText(info.RenewalDays))
+		} else if info.ExpiresAt != nil {
 			fmt.Printf("Expires:     %s\n", info.ExpiresAt.Local().Format(time.RFC3339))
 		}
 	case status == http.StatusUnauthorized:
@@ -493,6 +496,16 @@ type authInfoResponse struct {
 	Scopes         []string   `json:"scopes"`
 	Label          string     `json:"label"`
 	ExpiresAt      *time.Time `json:"expires_at"`
+	RenewalDays    int        `json:"renewal_days"` // 0 from servers without renewal
+}
+
+// renewalText explains access that renews on use.
+func renewalText(days int) string {
+	unit := "days"
+	if days == 1 {
+		unit = "day"
+	}
+	return fmt.Sprintf("stays connected while you use it, and ends after %d %s unused", days, unit)
 }
 
 func (c *client) authInfo() (authInfoResponse, int, error) {

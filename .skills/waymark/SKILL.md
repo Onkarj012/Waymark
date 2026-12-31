@@ -145,12 +145,15 @@ Before any remote operation, run `waymark status` and continue only when it
 reports `Auth: authenticated`. If needed:
 
 ```bash
-waymark login --server <owner-provided-instance-url> \
-  --device-name "<clear device/agent name>"
+waymark login <owner-provided-instance-address>
 ```
 
-The owner approves the device in a browser. Never request, print, or store
-the admin passcode.
+Run it in the background. It prints a link and a code at once, opens the link
+when this computer has a browser, and waits. Give the owner the link and code.
+The owner approves in a browser, on this computer or a phone. Flags such as
+`--read-only` or `--device-name "<name>"` go before the address. If it says this
+computer is already connected, continue. Access renews while it is used. Never
+request, print, or store the admin passcode.
 
 ## Inspect Before Publishing
 

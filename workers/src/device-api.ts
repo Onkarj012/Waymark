@@ -39,13 +39,14 @@ export function handleDiscovery(controlUrl: string, publicUrl: string): Response
   });
 }
 
-export function handleAuthCheck(credential: Credential): Response {
+export function handleAuthCheck(credential: Credential, tokenTtlDays: number): Response {
   return json(200, {
     ok: true,
     credential_type: credential.kind,
     scopes: credential.scopes,
     label: credential.label,
     expires_at: credential.expiresAt,
+    renewal_days: tokenTtlDays,
   });
 }
 

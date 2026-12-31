@@ -314,9 +314,8 @@ function tokensContent(tokens: APIToken[], csrf: string): string {
   const items = tokens.length
     ? tokens
         .map((t) => {
-          const revoked = t.revokedAt
-            ? ` - revoked`
-            : "";
+          const used = t.lastUsedAt ? `Last used ${formatAdminDate(t.lastUsedAt)}` : `Not used yet`;
+          const ends = t.revokedAt ? `Revoked` : `Ends ${formatAdminDate(t.expiresAt)} if unused`;
           const form = t.revokedAt
             ? ""
             : `<form method="post" action="/admin/tokens/${escapeHtml(t.id)}/revoke">` +
@@ -324,7 +323,7 @@ function tokensContent(tokens: APIToken[], csrf: string): string {
               `<button class="danger" type="submit">Revoke</button></form>`;
           return (
             `<article><p><strong>${escapeHtml(t.deviceLabel)}</strong> <code>${escapeHtml(t.displayPrefix)}</code></p>` +
-            `<p class="muted">${escapeHtml(t.scopes)}<br>Expires ${formatAdminDate(t.expiresAt)}${revoked}</p>${form}</article>`
+            `<p class="muted">${escapeHtml(t.scopes)}<br>${used}<br>${ends}</p>${form}</article>`
           );
         })
         .join("")

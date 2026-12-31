@@ -20,19 +20,32 @@ sed 's#</head>#<style>body{margin:0}</style></head>#' $R/work/page.html > $R/wor
 
 echo "### OLD server (origin/main) + NEW CLI"
 start $R/bin/server-main
-$R/bin/waymark login --server $P --device-name compat > $R/cwork/l.out 2>&1 & LP=$!; approve $R/cwork/l.out; wait $LP; echo "  login exit=$?"
+$R/bin/waymark login --no-browser --server $P --device-name compat > $R/cwork/l.out 2>&1 & LP=$!; approve $R/cwork/l.out; wait $LP; echo "  login exit=$?"
 $R/bin/waymark create --json --title Old --ttl 0 $R/work/page-style.html > $R/cwork/c.json 2>&1; echo "  create exit=$?"; OLDURL=$(jq -r .url $R/cwork/c.json); OLDID=$(jq -r .id $R/cwork/c.json)
 $R/bin/waymark asset upload $R/work/dot.png > $R/cwork/a.out 2>&1; echo "  NEW CLI asset upload vs OLD server exit=$? msg: $(head -2 $R/cwork/a.out | tr '\n' ' ')"
 $R/bin/waymark doctor > $R/cwork/d.out 2>&1; echo "  doctor vs old server exit=$? fails/warns: $(grep -E '^(FAIL|WARN)' $R/cwork/d.out | cut -c1-90 | tr '\n' '|')"
+echo "  new status vs old server: $($R/bin/waymark status 2>&1 | grep -E '^(Expires|Access)' | cut -c1-60)"
 echo "  old favicon.ico: $(code $P/favicon.ico)  old page X-Robots: $(curl -s "${RES[@]}" -D - -o /dev/null $OLDURL | grep -ci x-robots)"
 stop
 echo "### Upgrade in place: NEW server on the same DB"
+# Make the old token end in an hour, so renewal has something to do.
+python3 -I -c "
+import sqlite3, sys, datetime
+db = sqlite3.connect(sys.argv[1])
+ends = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
+db.execute('UPDATE api_tokens SET expires_at = ?', (ends.strftime('%Y-%m-%dT%H:%M:%SZ'),)); db.commit()" $R/cdb/wm.db
 start $R/bin/server
 echo "  old page after upgrade: $(code $OLDURL)"
 $R/bin/waymark asset upload --ttl 1 $R/work/dot.png > $R/cwork/a2.out 2>&1; echo "  asset upload after upgrade exit=$?"
 $R/bin/waymark status > /dev/null 2>&1; echo "  token survives upgrade: exit=$?"
 echo "### OLD CLI (origin/main) + NEW server"
 $R/bin/waymark-main list > /dev/null 2>&1; echo "  old list exit=$?"
+python3 -I -c "
+import sqlite3, sys, datetime
+ends = sqlite3.connect(sys.argv[1]).execute('SELECT expires_at FROM api_tokens').fetchone()[0]
+days = (datetime.datetime.fromisoformat(ends[:19] + '+00:00') - datetime.datetime.now(datetime.timezone.utc)).days
+print(('PASS' if days >= 89 else 'FAIL') + '  a token from before the upgrade was renewed on use: ends in', days, 'days')" $R/cdb/wm.db
+$R/bin/waymark-main status > $R/cwork/os.out 2>&1; echo "  old status exit=$? $(grep -E '^Expires' $R/cwork/os.out)"
 $R/bin/waymark-main create --title OldCLI --ttl 1 $R/work/page-style.html > $R/cwork/oc.out 2>&1; echo "  old create exit=$? $(head -1 $R/cwork/oc.out | cut -c1-80)"
 $R/bin/waymark-main doctor > /dev/null 2>&1; echo "  old doctor exit=$?"
 $R/bin/waymark-main asset upload x 2>&1 | head -1 | sed 's/^/  old CLI asset: /'

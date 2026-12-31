@@ -70,8 +70,9 @@ func (s *Server) authenticate(r *http.Request) (credential, error) {
 	if err != nil {
 		return credential{}, err
 	}
-	if stored.LastUsedAt == nil || stored.LastUsedAt.Before(now.Add(-5*time.Minute)) {
-		_ = s.store.TouchAPIToken(stored.ID, now)
+	// The token is good even if renewing it fails, so the request goes on.
+	if err := s.store.UseAPIToken(stored, now, time.Duration(s.tokenTTLDays)*24*time.Hour); err != nil {
+		log.Printf("renew device token: %v", err)
 	}
 	expires := stored.ExpiresAt
 	return credential{Kind: "device_token", TokenID: stored.ID, Label: stored.DeviceLabel, Scopes: splitScopes(stored.Scopes), ExpiresAt: &expires}, nil

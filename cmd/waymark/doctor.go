@@ -22,8 +22,9 @@ type doctorCheck struct {
 }
 
 type doctorCredential struct {
-	Type      string     `json:"type"`
-	ExpiresAt *time.Time `json:"expires_at"`
+	Type        string     `json:"type"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	RenewalDays int        `json:"renewal_days,omitempty"`
 }
 
 type doctorReport struct {
@@ -62,7 +63,7 @@ func cmdDoctor(args []string) error {
 		for _, check := range report.Checks {
 			fmt.Printf("%s %s: %s\n", strings.ToUpper(check.Status), check.Name, check.Message)
 		}
-		if report.Credential != nil && report.Credential.ExpiresAt != nil {
+		if report.Credential != nil && report.Credential.ExpiresAt != nil && report.Credential.RenewalDays == 0 {
 			fmt.Printf("Scoped credential expires: %s\n", report.Credential.ExpiresAt.UTC().Format(time.RFC3339))
 		}
 	}
@@ -203,12 +204,14 @@ func (report *doctorReport) inspectAuth(configured *client, transport *http.Clie
 		report.add("authentication", "fail", "Auth response must identify a scoped device credential with pages:read and an expiry.")
 		return
 	}
-	report.Credential = &doctorCredential{Type: "device_token", ExpiresAt: info.ExpiresAt}
+	report.Credential = &doctorCredential{Type: "device_token", ExpiresAt: info.ExpiresAt, RenewalDays: info.RenewalDays}
 	report.add("authentication", "pass", "Configured scoped credential accepted.")
 	remaining := time.Until(*info.ExpiresAt)
 	switch {
 	case remaining <= 0:
 		report.add("credential-expiry", "fail", "Scoped credential has expired.")
+	case info.RenewalDays > 0:
+		report.add("credential-expiry", "pass", "This access "+renewalText(info.RenewalDays)+".")
 	case remaining <= 7*24*time.Hour:
 		report.add("credential-expiry", "warn", "Scoped credential expires within seven days.")
 	default:

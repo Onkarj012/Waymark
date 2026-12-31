@@ -52,15 +52,19 @@ To also check that GitHub built the file from this repository, run
 ## 2. Ask to be approved
 
 ```bash
-waymark login --server https://pages.example.com --device-name "Asha's laptop"
+waymark login pages.example.com
 ```
 
-This prints a link and a short code. Send both to the owner. The owner opens
-the link, signs in, checks the name and code, and approves. The code lasts ten
-minutes.
+This prints a link and a short code, and opens the link in your browser when it
+can. If you are the owner, approve there or open the link on your phone. If not,
+send the link and code to the owner. The owner signs in, checks the name and
+code, and approves. The code lasts ten minutes.
 
-Add `--read-only` if this computer should list and download pages but never
-change them.
+The owner sees this computer's name. To use another one, put
+`--device-name "Asha's laptop"` before the address.
+
+Add `--read-only` before the address if this computer should list and download
+pages but never change them.
 
 ## 3. Check it
 
@@ -69,8 +73,9 @@ waymark status
 waymark doctor
 ```
 
-`status` should say `authenticated`. Access lasts 90 days unless the owner chose
-another length. Run `login` again when it ends.
+`status` should say `authenticated`. You stay connected while you use Waymark.
+Access ends after 90 days without use, unless the owner chose another length.
+Run `login` again if that happens.
 
 ## 4. Add the agent skill
 
@@ -89,6 +94,8 @@ waymark skill install --client codex
   file to another computer. Run `login` there instead.
 - `waymark logout` ends this computer's access and removes the file.
 - To switch to another instance, run `login` with its address.
+- If this computer is already connected, `login` says so and stops. Use `--force`
+  to connect it again. The old access is removed when the new one is saved.
 
 ## Use it in CI
 
@@ -97,12 +104,15 @@ This example uses GitHub Actions and never prints the token:
 
 ```bash
 export WAYMARK_CONFIG_DIR=$(mktemp -d)
-waymark login --server https://pages.example.com --device-name "CI, my-repo"
+waymark login --device-name "CI, my-repo" pages.example.com
 jq -r .token "$WAYMARK_CONFIG_DIR/config.json" | gh secret set WAYMARK_TOKEN
 rm -r "$WAYMARK_CONFIG_DIR"
 unset WAYMARK_CONFIG_DIR
 ```
 
 In the workflow, pass that secret as `WAYMARK_TOKEN` and set `WAYMARK_URL` to
-the instance's control address. Replace the token before it expires. Never put
-the admin passcode in CI.
+the instance's control address. Never put the admin passcode in CI.
+
+A CI token renews each time a job uses it, so you don't have to replace it on a
+schedule. It ends only after 90 days without a run, or when the owner removes it.
+Remove it at `/admin/tokens` when you stop using it, or if it may have leaked.

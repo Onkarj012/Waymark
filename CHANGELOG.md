@@ -26,12 +26,22 @@
   Windows, amd64 and arm64, with bundled skill files, checksums, and provenance.
 - Passkey sign-in for the owner. Add, list, and remove passkeys at
   `/admin/passkeys`. They work only on the exact control address.
+- `waymark login pages.example.com` takes the address as an argument, opens the
+  approval page in your browser, and uses this computer's name. It stops if this
+  computer is already connected, and removes the access it replaces. New options:
+  `--no-browser` and `--force`.
 - One-time owner links for first setup and lost access. `npm run owner-link` makes
   one on Cloudflare and `server owner-link` does it for Docker and the Go server.
   A link works once, within 10 minutes.
 
 ### Changed
 
+- Device access renews while you use it, and ends after `WAYMARK_TOKEN_TTL_DAYS`
+  days unused. Existing devices and CI tokens renew on their next use. A stolen
+  token that stays in use no longer runs out, so remove devices you don't
+  recognise at `/admin/tokens`, which now shows when each was last used.
+- `waymark doctor --json` adds `credential.renewal_days`. `schema_version` is
+  still 1. The `credential-expiry` check passes when access renews.
 - The admin passcode stops working as a sign-in once you add a passkey. Keep
   `WAYMARK_ADMIN_PASSCODE` set, because it still signs sessions. Connected devices
   and signed-in browsers carry over.

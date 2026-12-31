@@ -30,7 +30,9 @@ running `configure`. Default to the free addresses.
 - **Browser approvals**, both `wrangler login` and `waymark login`. Give the
   owner the link and wait. Both commands print a link and then keep running, so
   start them in the background, read the link from the output, and leave them
-  running until the owner approves.
+  running until the owner approves. `waymark login` prints its link and code
+  before it opens a browser. Give the owner both. Add `--no-browser` if the owner
+  is not at this computer.
 - **Permission.** Get a yes before you create Cloudflare resources, deploy,
   change a domain, or publish a page.
 

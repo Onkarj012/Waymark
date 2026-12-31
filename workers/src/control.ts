@@ -133,10 +133,11 @@ async function dispatch(
 
 async function requireScope(
   env: ControlEnv,
+  config: WaymarkConfig,
   request: Request,
   scope: "pages:read" | "pages:write",
 ): Promise<Response | Credential> {
-  const credential = await authenticate(env.DB, request, nowIso());
+  const credential = await authenticate(env.DB, request, nowIso(), config.tokenTtlDays);
   if (!credential) return errJson(401, "unauthorized");
   if (!hasScope(credential.scopes, scope)) return errJson(403, "insufficient_scope");
   return credential;
@@ -166,61 +167,61 @@ async function route(
 
   // --- authenticated JSON API ---
   if (pathname === "/api/auth" && method === "GET") {
-    const credential = await requireScope(env, request, "pages:read");
+    const credential = await requireScope(env, config, request, "pages:read");
     if (credential instanceof Response) return credential;
-    return handleAuthCheck(credential);
+    return handleAuthCheck(credential, config.tokenTtlDays);
   }
   if (pathname === "/api/pages" && method === "POST") {
-    const credential = await requireScope(env, request, "pages:write");
+    const credential = await requireScope(env, config, request, "pages:write");
     if (credential instanceof Response) return credential;
     return handleCreate(env.DB, config.publicUrl, request);
   }
   if (pathname === "/api/pages" && method === "GET") {
-    const credential = await requireScope(env, request, "pages:read");
+    const credential = await requireScope(env, config, request, "pages:read");
     if (credential instanceof Response) return credential;
     return handleList(env.DB, config.publicUrl, request);
   }
   const pageSourceMatch = pathname.match(/^\/api\/pages\/([^/]+)\/source$/);
   if (pageSourceMatch && method === "GET") {
-    const credential = await requireScope(env, request, "pages:read");
+    const credential = await requireScope(env, config, request, "pages:read");
     if (credential instanceof Response) return credential;
     return handleGetSource(env.DB, config.controlUrl, config.publicUrl, safeDecodeURIComponent(pageSourceMatch[1]!));
   }
   const pageIdMatch = pathname.match(/^\/api\/pages\/([^/]+)$/);
   if (pageIdMatch && method === "GET") {
-    const credential = await requireScope(env, request, "pages:read");
+    const credential = await requireScope(env, config, request, "pages:read");
     if (credential instanceof Response) return credential;
     return handleGetMeta(env.DB, config.publicUrl, safeDecodeURIComponent(pageIdMatch[1]!));
   }
   if (pageIdMatch && method === "PUT") {
-    const credential = await requireScope(env, request, "pages:write");
+    const credential = await requireScope(env, config, request, "pages:write");
     if (credential instanceof Response) return credential;
     return handleUpdate(env.DB, config.publicUrl, safeDecodeURIComponent(pageIdMatch[1]!), request);
   }
   if (pageIdMatch && method === "DELETE") {
-    const credential = await requireScope(env, request, "pages:write");
+    const credential = await requireScope(env, config, request, "pages:write");
     if (credential instanceof Response) return credential;
     return handleDelete(env.DB, safeDecodeURIComponent(pageIdMatch[1]!));
   }
 
   if (pathname === "/api/assets" && method === "POST") {
-    const credential = await requireScope(env, request, "pages:write");
+    const credential = await requireScope(env, config, request, "pages:write");
     if (credential instanceof Response) return credential;
     return handleCreateAsset(env.DB, config.publicUrl, request);
   }
   if (pathname === "/api/assets" && method === "GET") {
-    const credential = await requireScope(env, request, "pages:read");
+    const credential = await requireScope(env, config, request, "pages:read");
     if (credential instanceof Response) return credential;
     return handleListAssets(env.DB, config.publicUrl, request);
   }
   const assetIdMatch = pathname.match(/^\/api\/assets\/([^/]+)$/);
   if (assetIdMatch && method === "GET") {
-    const credential = await requireScope(env, request, "pages:read");
+    const credential = await requireScope(env, config, request, "pages:read");
     if (credential instanceof Response) return credential;
     return handleGetAssetMeta(env.DB, config.publicUrl, safeDecodeURIComponent(assetIdMatch[1]!));
   }
   if (assetIdMatch && method === "DELETE") {
-    const credential = await requireScope(env, request, "pages:write");
+    const credential = await requireScope(env, config, request, "pages:write");
     if (credential instanceof Response) return credential;
     return handleDeleteAsset(env.DB, safeDecodeURIComponent(assetIdMatch[1]!));
   }
@@ -232,7 +233,7 @@ async function route(
     return handleDeviceToken(env.DB, request, config.adminPasscode, config.tokenTtlDays, config.trustForwardedIp);
   }
   if (pathname === "/api/auth/revoke" && method === "POST") {
-    const credential = await requireScope(env, request, "pages:read");
+    const credential = await requireScope(env, config, request, "pages:read");
     if (credential instanceof Response) return credential;
     return handleSelfRevoke(env.DB, credential);
   }

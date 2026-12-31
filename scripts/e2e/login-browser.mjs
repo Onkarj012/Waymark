@@ -138,7 +138,7 @@ try {
   await step("signing out shows the passkey button", `${at("/admin/login")} && document.querySelector("${passkeyForm}")`);
   await screenshot("7-sign-in-passkey");
   const config = mkdtempSync(join(tmpdir(), "waymark-cli-"));
-  const login = spawn(cli, ["login", "--server", pages, "--device-name", "browser-test"], { env: { ...process.env, WAYMARK_CONFIG_DIR: config } });
+  const login = spawn(cli, ["login", "--no-browser", "--device-name", "browser-test", pages], { env: { ...process.env, WAYMARK_CONFIG_DIR: config } });
   children.push(login);
   const finished = new Promise((done) => login.on("exit", done));
   const activation = await new Promise((done) => {

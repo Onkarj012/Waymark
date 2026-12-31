@@ -76,7 +76,7 @@ Run these from `workers/`, in the checkout you deploy from.
    follow redirects. Send the new address to anyone who uses the instance:
 
    ```bash
-   waymark login --server https://pages.example.com
+   waymark login pages.example.com
    ```
 
 7. Update `WAYMARK_URL` and `WAYMARK_TOKEN` in any CI that uses them, then

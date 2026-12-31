@@ -30,7 +30,7 @@ func (credential resolvedCredential) checkOrigin(server string) error {
 	}
 	saved, err := normalizeServerURL(credential.boundOrigin)
 	if err != nil || saved != server {
-		return errors.New("saved token belongs to a different control origin; run `waymark login --server <instance-url>` for this instance")
+		return errors.New("saved token belongs to a different control origin; run `waymark login <address>` for this instance")
 	}
 	return nil
 }

@@ -170,7 +170,7 @@ func (s *Server) handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 	credential := credentialFromContext(r.Context())
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "credential_type": credential.Kind, "scopes": credential.Scopes,
-		"label": credential.Label, "expires_at": credential.ExpiresAt,
+		"label": credential.Label, "expires_at": credential.ExpiresAt, "renewal_days": s.tokenTTLDays,
 	})
 }
 

@@ -59,7 +59,7 @@ func TestLoginWithDeviceAgainstHTTPServer(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	if err := loginWithDevice(server.URL, "test device", false); err != nil {
+	if err := loginWithDevice(loginOptions{address: server.URL, deviceName: "test device"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := loadConfig()
@@ -121,7 +121,7 @@ func TestDeviceDiscovery404RequestsDeploymentUpgrade(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
 
-	err := loginWithDevice(server.URL, "test device", false)
+	err := loginWithDevice(loginOptions{address: server.URL, deviceName: "test device"})
 	if err == nil {
 		t.Fatal("loginWithDevice() returned no error for missing discovery")
 	}
@@ -136,7 +136,7 @@ func TestDeviceDiscoveryTransportFailurePreservesCause(t *testing.T) {
 	serverURL := server.URL
 	server.Close()
 
-	err := loginWithDevice(serverURL, "test device", false)
+	err := loginWithDevice(loginOptions{address: serverURL, deviceName: "test device"})
 	if err == nil {
 		t.Fatal("loginWithDevice() returned no error for transport failure")
 	}
@@ -146,7 +146,7 @@ func TestDeviceDiscoveryTransportFailurePreservesCause(t *testing.T) {
 }
 
 func TestLoginRejectsRemovedLegacyFlags(t *testing.T) {
-	for _, arg := range []string{"--legacy-passcode", "--force"} {
+	for _, arg := range []string{"--legacy-passcode"} {
 		t.Run(arg, func(t *testing.T) {
 			if err := cmdLogin([]string{arg}); err == nil {
 				t.Fatalf("cmdLogin(%q) succeeded; want removed flag rejected", arg)

@@ -229,9 +229,32 @@ func (s *Store) APITokenByHash(hash string, now time.Time) (*APIToken, error) {
 	return t, nil
 }
 
-func (s *Store) TouchAPIToken(id string, now time.Time) error {
-	_, err := s.db.Exec(`UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)`,
-		now.UTC().Format(rfc), id, now.Add(-5*time.Minute).UTC().Format(rfc))
+// renewalInterval is how long a token's last write covers further use. Lifetimes
+// under two days need more than one write a day, or daily use could miss the end.
+func renewalInterval(ttl time.Duration) time.Duration { return min(24*time.Hour, ttl/2) }
+
+// UseAPIToken records a use of t and moves its expiry to now plus ttl, never
+// earlier. The checks are part of the UPDATE, so parallel requests write once,
+// and a token that was revoked or ran out since it was read stays that way.
+// workers/src/store.ts runs the same statement.
+func (s *Store) UseAPIToken(t *APIToken, now time.Time, ttl time.Duration) error {
+	interval := renewalInterval(ttl)
+	usedBefore, endsBefore := now.Add(-interval), now.Add(ttl-interval)
+	if t.LastUsedAt != nil && t.LastUsedAt.After(usedBefore) && t.ExpiresAt.After(endsBefore) {
+		return nil
+	}
+	var expires string
+	err := s.db.QueryRow(`UPDATE api_tokens SET last_used_at = ?1, expires_at = max(expires_at, ?2)
+		WHERE id = ?3 AND revoked_at IS NULL AND expires_at > ?1 AND expires_at > `+dbNow+`
+		AND (last_used_at IS NULL OR last_used_at <= ?4 OR expires_at <= ?5) RETURNING expires_at`,
+		now.UTC().Format(rfc), now.Add(ttl).UTC().Format(rfc), t.ID, usedBefore.UTC().Format(rfc), endsBefore.UTC().Format(rfc)).Scan(&expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("renew api token: %w", err)
+	}
+	t.ExpiresAt, err = parseTime(expires)
 	return err
 }
 
