@@ -87,6 +87,7 @@ HTML converts it atomically to raw.
 | `docs/` | user guides, one per reader: `join.md`, `self-hosting/`, `domains.md`, `operations.md`, `troubleshooting.md`. `agent-setup.md` only points to them, so change a step in its guide |
 | `scripts/e2e/` | end-to-end scripts for throwaway local instances |
 | `Dockerfile` | container build (self-host anywhere that runs a container) |
+| `workers/scripts/setup.mjs` | `npm run setup`: creates or continues an instance on Cloudflare. Reuses `configure.mjs` and `owner-link.mjs` |
 | `workers/` | Cloudflare Workers + D1 port of the server (TypeScript); a from-scratch, drop-in replacement the `waymark` CLI also talks to unchanged — see `workers/` and [`docs/self-hosting/cloudflare-workers.md`](docs/self-hosting/cloudflare-workers.md) |
 
 ## Build, run, test
@@ -193,6 +194,12 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
   the session secret.
 - **Owner links are spent by POST, never by GET**, so link previews can't use one
   up. The secret stays after `#` and only its hash is stored.
+- **`npm run setup` decides from real state**, never a progress file. It must not
+  replace a config or a signing key, and `--yes` must not cover using a database,
+  Worker or hostname that already exists. The key goes to Wrangler through stdin
+  only. Without a terminal it never asks and never makes an owner link.
+- **Setup tests use only the fake Wrangler** in `workers/test/setup-fixture`, with an
+  empty `HOME`. Never let a test or script run account commands with the real one.
 - **Control pages run one script**, `/admin/sign-in.js`, allowed by its full URL in
   the CSP. No inline script, no third-party script, no front-end build step.
 - **Device tokens renew on use.** Each use moves the expiry to now plus
@@ -245,7 +252,7 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
 Cloudflare Workers + D1 is the blessed path: two Workers (control + content)
 sharing one D1 database, each on its own domain — see `workers/` and
 [`docs/self-hosting/cloudflare-workers.md`](docs/self-hosting/cloudflare-workers.md)
-for setup, migrations, secrets, and the expiry-sweep cron trigger.
+for `npm run setup`, the manual steps, and the expiry-sweep cron trigger.
 
 The Go server also still runs as a container via the `Dockerfile` for anyone
 self-hosting outside Cloudflare: mount a volume at `/data` (the image sets

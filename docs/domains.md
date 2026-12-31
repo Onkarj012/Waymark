@@ -32,18 +32,16 @@ Workers. If yours isn't there yet, follow Cloudflare's guide to
 You don't need to create DNS records or certificates, because Cloudflare makes
 both when you deploy.
 
-Pick two names that have no DNS record yet. Cloudflare refuses a name that
-already has a CNAME.
+Pick two names that have no DNS record yet. Deploying can replace a record that
+is already there.
 
 ### On a new instance
 
-Add both names to the `configure` command in step 3 of the
-[Cloudflare guide](self-hosting/cloudflare-workers.md):
+Add both names to the setup command in the
+[Cloudflare guide](self-hosting/cloudflare-workers.md#set-it-up):
 
 ```bash
-npm run configure -- --subdomain my-account \
-  --database-id 00000000-0000-4000-8000-000000000001 \
-  --pages-host pages.example.com --control-host control.example.com
+npm run setup -- --pages-host pages.example.com --control-host control.example.com
 ```
 
 ### Move an existing instance

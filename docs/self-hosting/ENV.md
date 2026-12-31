@@ -36,13 +36,13 @@ Config file: `workers/wrangler.control.toml`.
 
 | Variable/Binding | Required? | Default | How to set | Notes |
 |---|---|---|---|---|
-| `WAYMARK_ADMIN_PASSCODE` | **Required** | none — `loadControlConfig` throws `WAYMARK_ADMIN_PASSCODE is required` | **secret** (`wrangler secret put`) | Same semantics as the Go server. Must never go in `[vars]` or be committed. |
+| `WAYMARK_ADMIN_PASSCODE` | **Required** | none — `loadControlConfig` throws `WAYMARK_ADMIN_PASSCODE is required` | **secret**, made by `npm run setup` or `wrangler secret put` | Same semantics as the Go server. Must never go in `[vars]` or be committed. |
 | `PUBLIC_BASE_URL` | **Required** | none | `[vars]` in `wrangler.control.toml` | Must match the content worker's `PUBLIC_BASE_URL` and differ from `CONTROL_BASE_URL`. |
 | `CONTROL_BASE_URL` | **Required** | none | `[vars]` in `wrangler.control.toml` | Must match the content worker's `CONTROL_BASE_URL` and differ from `PUBLIC_BASE_URL`. |
 | `WAYMARK_TOKEN_TTL_DAYS` | Optional | `90` | `[vars]` in `wrangler.control.toml` | Days a device stays connected without use. Each use moves the end to this many days from now. Lowering it does not shorten access that already lasts longer. String in the TOML (e.g. `"90"`); parsed to an integer and validated to `1..365`. |
 | `WAYMARK_TRUST_FORWARDED_IP` | Optional | `"false"` | `[vars]` in `wrangler.control.toml` | Only the literal string `"true"` enables it. Set `"true"` only if you run something in front of Cloudflare that overwrites the true client IP; that upstream must set `X-Real-IP` to the genuine client address. |
 | `WAYMARK_LEGACY_HOSTS` | Optional | none | `[vars]` in `wrangler.control.toml` | Written for you by `npm run configure` when you [change your domain](../domains.md). Comma-separated bare hostnames this worker used to live on (e.g. its `*.workers.dev` host after moving to a custom domain). Requests on a legacy host get a 308 redirect to `CONTROL_BASE_URL` with the path and query preserved. Entries must not be URLs and must not equal either canonical host. Workers-only — the Go server has no equivalent. |
-| `DB` (D1 binding) | **Required** | none | `[[d1_databases]]` block, `database_id` field | Both workers must bind the **same** D1 database. See the [Cloudflare guide](cloudflare-workers.md#2-create-the-database). |
+| `DB` (D1 binding) | **Required** | none | `[[d1_databases]]` block, `database_id` field | Both workers must bind the **same** D1 database. See the [Cloudflare guide](cloudflare-workers.md#set-it-up-by-hand). |
 
 ## Cloudflare Workers — content worker
 

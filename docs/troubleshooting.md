@@ -113,8 +113,12 @@ sign-in and the API use the control address. Check `PUBLIC_BASE_URL` and
 `CONTROL_BASE_URL`. On Cloudflare they must match in both files.
 
 **`server misconfigured: WAYMARK_ADMIN_PASSCODE is required`**
-Set the passcode as in
-[step 5 of the Cloudflare guide](self-hosting/cloudflare-workers.md#5-set-the-admin-passcode).
+The signing key is missing. On Cloudflare, run `npm run setup` from `workers/`. It
+adds what is missing. With Docker, check `.env`.
+
+**`npm run setup` stopped**
+Run the command it printed. See
+[If it stops](self-hosting/cloudflare-workers.md#if-it-stops).
 
 **Pages work but uploads or sign-in fail after an upgrade**
 A new table is missing. Run `npm run d1:migrate:remote` from `workers/`.

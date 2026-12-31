@@ -14,6 +14,12 @@
 - The CLI embeds the agent skill. `waymark skill install --client claude` and
   `--client codex` install managed copies without a clone. Explicit `--source`
   retains source-symlink installation.
+- `npm run setup` creates an instance on Cloudflare with one command: database,
+  configs, tables, signing key, both Workers, owner link, and this computer's
+  access. It can be run again after a failure, and asks before it uses a
+  database, Worker or hostname that already exists. `--dry-run` shows the plan and
+  `--json` is for agents.
+- `npm run configure` accepts `--account-id`, for people with several accounts.
 - Free `workers.dev` configuration for two Workers sharing D1, and a Docker
   guide with a non-root Compose override, TLS proxy, and consistent backups.
 - `npm run configure` accepts `--pages-host` and `--control-host`. On a new
