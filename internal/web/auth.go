@@ -7,13 +7,15 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Onkarj012/Waymark/internal/asset"
@@ -90,8 +92,7 @@ type deviceCodeRequest struct {
 
 func (s *Server) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	sourceKey, sourceHint := s.requestSource(r)
-	if !s.limiter.allow("create:"+sourceKey, 5, 10*time.Minute, s.now()) {
-		s.writeErr(w, http.StatusTooManyRequests, "rate_limited")
+	if !s.allow(w, r, "create", 5, 10*time.Minute, func() { s.writeErr(w, http.StatusTooManyRequests, "rate_limited") }) {
 		return
 	}
 	var req deviceCodeRequest
@@ -155,9 +156,7 @@ type deviceTokenRequest struct {
 }
 
 func (s *Server) handleDeviceToken(w http.ResponseWriter, r *http.Request) {
-	sourceKey, _ := s.requestSource(r)
-	if !s.limiter.allow("poll:"+sourceKey, 120, 10*time.Minute, s.now()) {
-		s.writeErr(w, http.StatusTooManyRequests, "rate_limited")
+	if !s.allow(w, r, "poll", 120, 10*time.Minute, func() { s.writeErr(w, http.StatusTooManyRequests, "rate_limited") }) {
 		return
 	}
 	var req deviceTokenRequest
@@ -312,6 +311,10 @@ func normalizeUserCode(value string) string {
 	return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(value), "-", ""))
 }
 
+// requestSource returns the key that limits count by, and a hint to show the
+// owner. IPv4 counts by address. IPv6 counts by /64, because one connection
+// usually has a whole /64 to pick addresses from. requestSource() in
+// workers/src/auth.ts groups addresses the same way.
 func (s *Server) requestSource(r *http.Request) (string, string) {
 	host := ""
 	if s.trustForwardedIP {
@@ -329,59 +332,38 @@ func (s *Server) requestSource(r *http.Request) (string, string) {
 	if host == "" {
 		host = "unknown"
 	}
-	hint := host
-	if ip := net.ParseIP(host); ip != nil && !ip.IsLoopback() {
-		if v4 := ip.To4(); v4 != nil {
+	counted, hint := host, host
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		counted, hint = ip.String(), ip.String()
+		if ip.Is4() && !ip.IsLoopback() {
+			v4 := ip.As4()
 			hint = fmt.Sprintf("%d.%d.%d.x", v4[0], v4[1], v4[2])
-		} else {
-			hint = "IPv6 address"
 		}
-	}
-	return s.hashLowEntropy(host), hint
-}
-
-type rateBucket struct {
-	Start time.Time
-	Count int
-}
-
-type rateLimiter struct {
-	mu    sync.Mutex
-	max   int
-	items map[string]rateBucket
-}
-
-func newRateLimiter(max int) *rateLimiter {
-	return &rateLimiter{max: max, items: make(map[string]rateBucket)}
-}
-
-func (l *rateLimiter) allow(key string, limit int, window time.Duration, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	bucket, known := l.items[key]
-	if !known && len(l.items) >= l.max {
-		// Drop the oldest entry when none has expired. Refusing new sources
-		// would let many visitors lock everyone else out, the owner included.
-		oldest, oldestStart := "", now
-		for k, b := range l.items {
-			if now.Sub(b.Start) >= window {
-				delete(l.items, k)
-			} else if oldest == "" || b.Start.Before(oldestStart) {
-				oldest, oldestStart = k, b.Start
+		if ip.Is6() {
+			b := ip.As16()
+			counted = fmt.Sprintf("%x:%x:%x:%x::/64", binary.BigEndian.Uint16(b[0:]), binary.BigEndian.Uint16(b[2:]), binary.BigEndian.Uint16(b[4:]), binary.BigEndian.Uint16(b[6:]))
+			if !ip.IsLoopback() {
+				hint = "IPv6 address"
 			}
 		}
-		if len(l.items) >= l.max {
-			delete(l.items, oldest)
-		}
 	}
-	if bucket.Start.IsZero() || now.Sub(bucket.Start) >= window {
-		l.items[key] = rateBucket{Start: now, Count: 1}
-		return true
-	}
-	if bucket.Count >= limit {
+	return s.hashLowEntropy(counted), hint
+}
+
+// allow counts the request against its source's limit. Over the limit it calls
+// refuse. If the count itself fails, it answers with an error instead of
+// letting the request through.
+func (s *Server) allow(w http.ResponseWriter, r *http.Request, bucket string, limit int, window time.Duration, refuse func()) bool {
+	sourceKey, _ := s.requestSource(r)
+	allowed, err := s.store.AllowRequest(bucket+":"+sourceKey, limit, window, s.now())
+	if err != nil {
+		log.Printf("rate limit %s: %v", bucket, err)
+		s.writeErr(w, http.StatusInternalServerError, "could not check the request limit")
 		return false
 	}
-	bucket.Count++
-	l.items[key] = bucket
-	return true
+	if !allowed {
+		refuse()
+	}
+	return allowed
 }

@@ -1,14 +1,10 @@
-// D1-backed fixed-window rate limiter. Ports the semantics of the in-memory
-// rateLimiter in internal/web/auth.go: a bucket resets once the window has
-// fully elapsed since it started, otherwise requests are counted against
-// `limit` for that window.
+// Fixed-window rate limiter in D1. AllowRequest() in internal/store/ratelimit.go
+// runs the same statement on the same table: a bucket resets once its window has
+// fully elapsed, and until then counts requests against `limit`.
 //
-// Difference from the Go implementation: Go additionally caps total tracked
-// keys at 4096 and evicts stale buckets on overflow, because its limiter
-// lives in one process's memory. D1 has no such memory-pressure concern —
-// instead, `pruneRateLimits` (called from the scheduled handler alongside the
-// expiry sweep) deletes buckets whose window closed more than a day ago, so
-// the table doesn't grow without bound.
+// Buckets are deleted only by `pruneRateLimits`, a day after their window
+// started. Dropping one early, for example to cap the table, would hand its
+// source a fresh allowance.
 
 import type { D1Like } from "./types";
 

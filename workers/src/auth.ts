@@ -70,8 +70,11 @@ export interface RequestSource {
 
 /** Mirrors requestSource() in auth.go: identifies the caller for abuse-limit
  * bucketing, hashed (keyed by the admin passcode) so raw IPs never land in
- * D1. On Cloudflare, CF-Connecting-IP is the edge-verified client IP (the
- * equivalent of Go's raw TCP RemoteAddr); X-Real-IP is honored only when
+ * D1. IPv4 counts by address. IPv6 counts by /64, because one connection
+ * usually has a whole /64 to pick addresses from.
+ *
+ * On Cloudflare, CF-Connecting-IP is the edge-verified client IP (the equivalent
+ * of Go's raw TCP RemoteAddr). X-Real-IP is honored only when
  * WAYMARK_TRUST_FORWARDED_IP is set, for deployments that sit behind another
  * proxy in front of Cloudflare. */
 export async function requestSource(
@@ -82,30 +85,39 @@ export async function requestSource(
   let host = "";
   if (trustForwardedIp) {
     const forwarded = (request.headers.get("X-Real-IP") ?? "").trim();
-    if (isValidIp(forwarded)) host = forwarded;
+    if (parseAddress(forwarded)) host = forwarded;
   }
   if (!host) {
     host = (request.headers.get("CF-Connecting-IP") ?? "").trim();
   }
   if (!host) host = "unknown";
 
-  let hint = host;
-  if (host !== "unknown") {
-    const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (v4 && v4[1] !== "127") {
-      hint = `${v4[1]}.${v4[2]}.${v4[3]}.x`;
-    } else if (host.includes(":") && host !== "::1") {
-      hint = "IPv6 address";
-    }
-  }
-  return { sourceKey: await hashLowEntropy(adminPasscode, host), sourceHint: hint };
+  const address = parseAddress(host) ?? { counted: host, hint: host };
+  return { sourceKey: await hashLowEntropy(adminPasscode, address.counted), sourceHint: address.hint };
 }
 
-function isValidIp(value: string): boolean {
-  if (!value) return false;
-  const v4 = /^(\d{1,3}\.){3}\d{1,3}$/;
-  if (v4.test(value)) return value.split(".").every((part) => Number(part) <= 255);
-  // Loose IPv6 check — good enough to gate on "looks like an IP" the same way
-  // Go's net.ParseIP does for this trusted-header path.
-  return /^[0-9a-fA-F:]+$/.test(value) && value.includes(":");
+/** Returns what an IP address counts as and a hint to show the owner, or null if
+ * it isn't one. IPv4-mapped IPv6 is treated as IPv4. */
+function parseAddress(value: string): { counted: string; hint: string } | null {
+  const octet = "(0|[1-9]\\d{0,2})";
+  const v4 = value.match(new RegExp(`^${octet}\\.${octet}\\.${octet}\\.${octet}$`))?.slice(1).map(Number);
+  if (v4) {
+    if (v4.some((part) => part > 255)) return null;
+    return { counted: value, hint: v4[0] === 127 ? value : `${v4.slice(0, 3).join(".")}.x` };
+  }
+  if (!/^[0-9a-fA-F:.]+$/.test(value) || !value.includes(":")) return null;
+  let canonical: string;
+  try {
+    // The URL parser checks the address and rewrites it as lowercase hex groups.
+    canonical = new URL(`http://[${value}]/`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+  const [head, tail] = canonical.split("::").map((part) => (part ? part.split(":") : []));
+  const groups = tail ? [...head!, ...Array<string>(8 - head!.length - tail.length).fill("0"), ...tail] : head!;
+  if (groups.slice(0, 5).every((group) => group === "0") && groups[5] === "ffff") {
+    const [high, low] = [parseInt(groups[6]!, 16), parseInt(groups[7]!, 16)];
+    return parseAddress([high >> 8, high & 255, low >> 8, low & 255].join("."));
+  }
+  return { counted: `${groups.slice(0, 4).join(":")}::/64`, hint: canonical === "::1" ? canonical : "IPv6 address" };
 }

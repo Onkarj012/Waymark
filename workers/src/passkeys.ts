@@ -121,7 +121,7 @@ export async function handlePasskeyLogin(ctx: AdminCtx, request: Request): Promi
   const { signIn, setCookie } = await newSignIn(ctx, session);
   try {
     const { passkey, signCount } = await verifyPasskeyLogin(ctx, challenge, form.get("credential") ?? "");
-    if (!(await signInWithPasskey(ctx.db, passkey.id, signCount, nowIso(), signIn))) {
+    if (!(await signInWithPasskey(ctx.db, passkey.id, signCount, signIn))) {
       throw new Error("passkey was removed");
     }
   } catch (err) {
@@ -320,7 +320,7 @@ export async function handleOwnerLinkPost(ctx: AdminCtx, request: Request): Prom
   }
   const hash = await hashHighEntropy(form.get("secret") ?? "");
   const { signIn, setCookie } = await newSignIn(ctx, session);
-  if (!(await useOwnerLink(ctx.db, hash, nowIso(), signIn))) {
+  if (!(await useOwnerLink(ctx.db, hash, signIn))) {
     return ownerLinkPage(ctx, 401, raw, "This link was already used or has expired. Make a new one.");
   }
   return redirect("/admin/passkeys", setCookie);

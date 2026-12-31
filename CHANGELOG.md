@@ -60,6 +60,8 @@
 
 ### Security
 
+- The Go server keeps rate limits in its database, as the Workers do. Both count
+  IPv6 visitors by /64 network.
 - Control pages allow one script, served from the control address. Inline and
   third-party scripts stay blocked.
 - Device tokens remain scoped, expiring, revocable, and bound to the control

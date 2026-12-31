@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -111,9 +112,16 @@ type testBrowser struct {
 	csrf   string
 }
 
+func resetLimits(t *testing.T, h *Server) {
+	t.Helper()
+	if _, err := h.store.PruneRateLimits(time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newTestBrowser(t *testing.T, h *Server) *testBrowser {
 	t.Helper()
-	h.limiter = newRateLimiter(4096) // each test browser stands for a new source
+	resetLimits(t, h) // each test browser stands for a new source
 	response := doRequest(t, h, http.MethodGet, "control.localhost", "/admin/login", nil, nil, "")
 	body, _ := io.ReadAll(response.Body)
 	return &testBrowser{t: t, h: h, cookie: response.Cookies()[0], csrf: extractCSRF(t, string(body))}
@@ -525,7 +533,7 @@ func TestNewSignInRoutesAreRateLimited(t *testing.T) {
 	for path, limit := range map[string]int{
 		"/admin/owner-link": 10, "/admin/login/passkey": 10, "/admin/login/passkey/options": 30, "/admin/passkeys": 20, "/admin/passkeys/none/remove": 20,
 	} {
-		h.limiter = newRateLimiter(4096)
+		resetLimits(t, h)
 		for i := range limit {
 			if status, _ := admin.post(path); status == http.StatusTooManyRequests {
 				t.Fatalf("%s limited after %d", path, i)
@@ -556,8 +564,8 @@ func TestSignInScriptIsTheOnlyScript(t *testing.T) {
 	}
 }
 
-// A database made before passkeys has exactly the tables of the first two
-// Workers migrations, which match the Go schema of that time.
+// A database made before passkeys has the tables of the first two Workers
+// migrations, except rate_limits, which the Go server didn't have yet.
 func TestDatabaseFromBeforePasskeysKeepsItsDevicesAndSessions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	old, err := sql.Open("sqlite", path)
@@ -572,6 +580,9 @@ func TestDatabaseFromBeforePasskeysKeepsItsDevicesAndSessions(t *testing.T) {
 		if _, err := old.Exec(string(schema)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := old.Exec(`DROP TABLE rate_limits`); err != nil {
+		t.Fatal(err)
 	}
 	const created, expires = "2026-12-01T00:00:00Z", "2100-01-01T00:00:00Z"
 	hasher := &Server{adminPasscode: "admin-secret"}
@@ -615,9 +626,6 @@ func TestAnonymousVisitorsCannotLockOutTheOwner(t *testing.T) {
 		id := fmt.Sprint("visitor-", i)
 		_ = h.store.CreateAdminSession(store.AdminSession{ID: id, SessionHash: id, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)})
 	}
-	for i := range 5000 {
-		h.limiter.allow(fmt.Sprint("session:", i), 10, 15*time.Minute, now)
-	}
 	page := doRequest(t, h, http.MethodGet, "control.localhost", "/admin/owner-link", nil, nil, "")
 	if page.StatusCode != http.StatusOK {
 		t.Fatalf("owner link page = %d", page.StatusCode)
@@ -631,26 +639,27 @@ func TestAnonymousVisitorsCannotLockOutTheOwner(t *testing.T) {
 }
 
 func TestPasskeyAddedDuringAPasscodeSignInRefusesIt(t *testing.T) {
-	h := newPasskeyTestServer(t)
-	b := newTestBrowser(t, h)
-	source, _ := h.requestSource(httptest.NewRequest(http.MethodGet, "/", nil))
-	added := false
-	// The handler next reads the clock after its early check found no passkey.
-	h.now = func() time.Time {
-		if _, checking := h.limiter.items["login:"+source]; checking && !added {
-			added = true
-			if err := h.store.AddPasskey(store.Passkey{ID: "first", CredentialID: "Zmlyc3Q", PublicKey: "a2V5", RPID: h.rpID, Label: "First", CreatedAt: time.Now()}); err != nil {
-				t.Error(err)
+	// The passkey is committed at the handler's first clock read, then its
+	// second, up to the last one, just before the sign-in.
+	for read := 1; ; read++ {
+		h := newPasskeyTestServer(t)
+		b := newTestBrowser(t, h)
+		reads := 0
+		h.now = func() time.Time {
+			if reads++; reads == read {
+				if err := h.store.AddPasskey(store.Passkey{ID: "first", CredentialID: "Zmlyc3Q", PublicKey: "a2V5", RPID: h.rpID, Label: "First", CreatedAt: time.Now()}); err != nil {
+					t.Error(err)
+				}
 			}
+			return time.Now()
 		}
-		return time.Now()
-	}
-	status, body := b.post("/admin/login", "passcode", "admin-secret")
-	if !added {
-		t.Fatal("the passkey was not added between the check and the update")
-	}
-	if status != http.StatusForbidden || !strings.Contains(body, "no longer signs you in") || b.signedIn() {
-		t.Fatalf("passcode sign-in = %d %s", status, body)
+		status, body := b.post("/admin/login", "passcode", "admin-secret")
+		if reads < read {
+			break
+		}
+		if status != http.StatusForbidden || !strings.Contains(body, "no longer signs you in") || b.signedIn() {
+			t.Fatalf("passkey added at clock read %d: passcode sign-in = %d %s", read, status, body)
+		}
 	}
 }
 
@@ -688,5 +697,113 @@ func TestSignInReplacesTheSessionCookie(t *testing.T) {
 		if len(passkeyIDs(t, h)) == 0 && tt.name == "owner link" {
 			b.addPasskey(device, "Laptop")
 		}
+	}
+}
+
+func requestFrom(h *Server, address, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, testControl+path, strings.NewReader(body))
+	req.RemoteAddr = net.JoinHostPort(address, "4321")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAFloodOfAddressesDoesNotResetAPasscodeLimit(t *testing.T) {
+	h := newPasskeyTestServer(t)
+	b := newTestBrowser(t, h)
+	for i := range 5 {
+		if status, _ := b.post("/admin/login", "passcode", "guess"); status != http.StatusUnauthorized {
+			t.Fatalf("guess %d = %d", i+1, status)
+		}
+	}
+	if status, _ := b.post("/admin/login", "passcode", "guess"); status != http.StatusTooManyRequests {
+		t.Fatalf("sixth guess = %d", status)
+	}
+	for i := range 4200 {
+		requestFrom(h, fmt.Sprintf("2001:db8:%x:%x::1", i>>8, i&255), http.MethodPost, "/api/auth/device/token", "{}")
+	}
+	if status, _ := b.post("/admin/login", "passcode", "guess"); status != http.StatusTooManyRequests {
+		t.Fatalf("guess after the flood = %d, want 429", status)
+	}
+}
+
+func TestSessionExpiringDuringASignInIsRefused(t *testing.T) {
+	h := newPasskeyTestServer(t)
+	device := newTestAuthenticator(t)
+	at := func(offset time.Duration) func() time.Time {
+		return func() time.Time { return time.Now().Add(offset) }
+	}
+	for _, tt := range []struct {
+		name, path string
+		fields     func(*testBrowser) []string
+	}{
+		{"passcode", "/admin/login", func(*testBrowser) []string { return []string{"passcode", "admin-secret"} }},
+		{"owner link", "/admin/owner-link", func(*testBrowser) []string { return []string{"secret", newOwnerSecret(t, h.store)} }},
+		{"passkey", "/admin/login/passkey", func(b *testBrowser) []string {
+			return []string{"credential", device.get(b.challenge("/admin/login/passkey/options"))}
+		}},
+	} {
+		if tt.name == "passkey" {
+			h.now = time.Now
+			owner := newTestBrowser(t, h)
+			owner.useOwnerLink()
+			owner.addPasskey(device, "Laptop")
+		}
+		// The session has one minute left. It runs out at the handler's first
+		// clock read, then its second, and so on, which covers every step.
+		for read := 1; ; read++ {
+			h.now = at(-14 * time.Minute)
+			b := newTestBrowser(t, h)
+			h.now = time.Now
+			fields := tt.fields(b)
+			reads := 0
+			h.now = func() time.Time {
+				if reads++; reads >= read {
+					return time.Now().Add(2 * time.Minute)
+				}
+				return time.Now()
+			}
+			status, _ := b.post(tt.path, fields...)
+			if reads < read {
+				break
+			}
+			if status == http.StatusSeeOther {
+				t.Errorf("%s signed in although the session expired at clock read %d of %d", tt.name, read, reads)
+			}
+		}
+	}
+}
+
+func TestSourcesAreCountedByIPv4AddressOrIPv6Network(t *testing.T) {
+	h := newPasskeyTestServer(t)
+	// workers/test/passkeys.test.ts has the same list.
+	for address, counted := range map[string]string{
+		"198.51.100.7":                 "198.51.100.7",
+		"::ffff:198.51.100.7":          "198.51.100.7",
+		"::ffff:c633:6407":             "198.51.100.7",
+		"2001:db8:1:2::1":              "2001:db8:1:2::/64",
+		"2001:DB8:1:2:ffff:ffff::9":    "2001:db8:1:2::/64",
+		"2001:db8:1:3::1":              "2001:db8:1:3::/64",
+		"2001:db8::1":                  "2001:db8:0:0::/64",
+		"2001:db8:0:0:1:2:3:4":         "2001:db8:0:0::/64",
+		"64:ff9b:0:0:0:0:198.51.100.7": "64:ff9b:0:0::/64",
+		"::1":                          "0:0:0:0::/64",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = net.JoinHostPort(address, "4321")
+		if key, _ := h.requestSource(req); key != h.hashLowEntropy(counted) {
+			t.Errorf("%s is not counted as %s", address, counted)
+		}
+	}
+	for i := range 10 {
+		if rec := requestFrom(h, fmt.Sprintf("2001:db8:1:2::%x", i), http.MethodGet, "/admin/login", ""); rec.Code != http.StatusOK {
+			t.Fatalf("page %d = %d", i+1, rec.Code)
+		}
+	}
+	if rec := requestFrom(h, "2001:db8:1:2:a:b:c:d", http.MethodGet, "/admin/login", ""); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("eleventh page from one /64 = %d, want 429", rec.Code)
+	}
+	if rec := requestFrom(h, "2001:db8:1:3::1", http.MethodGet, "/admin/login", ""); rec.Code != http.StatusOK {
+		t.Errorf("page from another /64 = %d", rec.Code)
 	}
 }

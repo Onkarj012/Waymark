@@ -2,8 +2,18 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import controlWorker from "../src/control";
 import { hashHighEntropy, hashLowEntropy } from "../src/crypto";
+import { requestSource } from "../src/auth";
 import { rateLimitAllow } from "../src/ratelimit";
-import { addPasskey, createAdminSession, createDeviceAuthorization, deleteExpiredAuth, listPasskeys, removePasskey } from "../src/store";
+import {
+  addPasskey,
+  createAdminSession,
+  createDeviceAuthorization,
+  deleteExpiredAuth,
+  listPasskeys,
+  removePasskey,
+  signInWithPasskey,
+  useOwnerLink,
+} from "../src/store";
 import type { ControlEnv, D1PreparedLike } from "../src/types";
 import { TestAuthenticator, USER_PRESENT } from "./authenticator";
 import { createFakeD1, type FakeD1 } from "./fake-d1";
@@ -544,4 +554,108 @@ describe("sessions and sign-in", () => {
       if (name === "owner link") await browser.addPasskey(device, "Laptop");
     }
   });
+});
+
+describe("sign-in batches", () => {
+  const session = async (id: string) => {
+    const expiresAt = new Date(Date.now() + 900_000).toISOString();
+    await createAdminSession(db, { id, sessionHash: `${id}-old`, authenticated: false, createdAt: new Date().toISOString(), expiresAt });
+    return { sessionId: id, oldHash: `${id}-old`, newHash: `${id}-new`, expiresAt };
+  };
+  /** A D1 where changes() doesn't carry over from one statement to the next. */
+  const forgetful = (): ControlEnv["DB"] => ({
+    prepare: (query) => db.prepare(query),
+    batch: async <T>(statements: D1PreparedLike[]) => {
+      const results = await db.batch<T>(statements.flatMap((s) => [s, db.prepare("DELETE FROM passkeys WHERE 0")]));
+      return results.filter((_, i) => i % 2 === 0);
+    },
+  });
+
+  it("leaves the counter alone when the session was already replaced", async () => {
+    await (await (await Browser.open()).useOwnerLink()).addPasskey(new TestAuthenticator(), "Laptop");
+    const [before] = await listPasskeys(db);
+    const stale = { ...(await session("s")), oldHash: "replaced" };
+    expect(await signInWithPasskey(forgetful(), before!.id, 99, stale)).toBe(false);
+    expect(await listPasskeys(db)).toEqual([before]);
+    expect(await signInWithPasskey(forgetful(), before!.id, 99, { ...stale, oldHash: "s-old" })).toBe(true);
+    expect((await listPasskeys(db))[0]!.signCount).toBe(99);
+  });
+
+  it("deletes an owner link only when it signed in", async () => {
+    const hash = await hashHighEntropy(await newOwnerSecret());
+    const links = async () => (await db.prepare("SELECT count(*) AS n FROM owner_links").first<{ n: number }>())!.n;
+    const signIn = await session("s");
+    expect(await useOwnerLink(forgetful(), hash, { ...signIn, oldHash: "replaced" })).toBe(false);
+    expect(await links()).toBe(1);
+    expect(await useOwnerLink(forgetful(), hash, signIn)).toBe(true);
+    expect(await links()).toBe(0);
+  });
+
+  it("refuses a session that expires after the check", async () => {
+    const device = new TestAuthenticator();
+    const signIns: [string, string, (b: Browser) => Promise<Record<string, string>>][] = [
+      ["passcode", "/admin/login", async () => ({ passcode: ADMIN_PASSCODE })],
+      ["owner link", "/admin/owner-link", async () => ({ secret: await newOwnerSecret() })],
+      ["passkey", LOGIN, async (b) => ({ credential: device.get(await b.challenge(LOGIN_OPTIONS)) })],
+    ];
+    const signedIn: string[] = [];
+    for (const [name, path, fields] of signIns) {
+      if (name === "passkey") await (await (await Browser.open()).useOwnerLink()).addPasskey(device, "Laptop");
+      // The session has one minute left. It runs out at the handler's first
+      // statement, then its second, up to the last one before the sign-in.
+      for (let step = 1, reached = true; reached; step++) {
+        skipAhead(-14 * 60_000);
+        const browser = await Browser.open();
+        vi.useRealTimers();
+        const answer = await fields(browser);
+        let statements = 0;
+        reached = false;
+        env = {
+          ...env,
+          DB: {
+            prepare(query) {
+              if (++statements === step && !query.includes("UPDATE admin_sessions")) {
+                reached = true;
+                skipAhead(120_000);
+              }
+              return db.prepare(query);
+            },
+            batch: (batch) => db.batch(batch),
+          },
+        };
+        const res = await browser.post(path, answer);
+        vi.useRealTimers();
+        env = { ...env, DB: db };
+        if (reached && res.status === 303) signedIn.push(`${name} at statement ${step}`);
+      }
+    }
+    expect(signedIn).toEqual([]);
+  });
+});
+
+it("counts IPv4 by address and IPv6 by /64", async () => {
+  // internal/web/passkeys_test.go has the same list.
+  const counted: Record<string, string> = {
+    "198.51.100.7": "198.51.100.7",
+    "::ffff:198.51.100.7": "198.51.100.7",
+    "::ffff:c633:6407": "198.51.100.7",
+    "2001:db8:1:2::1": "2001:db8:1:2::/64",
+    "2001:DB8:1:2:ffff:ffff::9": "2001:db8:1:2::/64",
+    "2001:db8:1:3::1": "2001:db8:1:3::/64",
+    "2001:db8::1": "2001:db8:0:0::/64",
+    "2001:db8:0:0:1:2:3:4": "2001:db8:0:0::/64",
+    "64:ff9b:0:0:0:0:198.51.100.7": "64:ff9b:0:0::/64",
+    "::1": "0:0:0:0::/64",
+  };
+  const from = (address: string) => request(CONTROL_HOST, "/admin/login", { headers: { "CF-Connecting-IP": address } });
+  const wrong: string[] = [];
+  for (const [address, group] of Object.entries(counted)) {
+    const { sourceKey } = await requestSource(from(address), ADMIN_PASSCODE, false);
+    if (sourceKey !== (await hashLowEntropy(ADMIN_PASSCODE, group))) wrong.push(address);
+  }
+  expect(wrong).toEqual([]);
+  const open = async (address: string) => (await controlWorker.fetch(from(address), env)).status;
+  for (let i = 0; i < 10; i++) expect(await open(`2001:db8:1:2::${i}`)).toBe(200);
+  expect(await open("2001:db8:1:2:a:b:c:d")).toBe(429);
+  expect(await open("2001:db8:1:3::1")).toBe(200);
 });

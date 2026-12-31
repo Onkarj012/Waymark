@@ -115,6 +115,12 @@ func sweepExpired(ctx context.Context, st *store.Store, every time.Duration) {
 		} else if n > 0 {
 			log.Printf("auth expiry sweep: removed %d record(s)", n)
 		}
+		// Every window is far shorter than a day.
+		if n, err := st.PruneRateLimits(time.Now().Add(-24 * time.Hour)); err != nil {
+			log.Printf("rate-limit sweep: %v", err)
+		} else if n > 0 {
+			log.Printf("rate-limit sweep: removed %d bucket(s)", n)
+		}
 	}
 	sweep() // run once at startup
 	t := time.NewTicker(every)

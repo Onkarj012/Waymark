@@ -87,7 +87,9 @@ not passkeys, owner links, or device tokens.
 - Device grants expire after 10 minutes.
 - Polling begins at 5 seconds and progressively slows premature clients.
 - Creation, polling, code lookup, passcode and passkey sign-in, owner links, and
-  passkey changes are rate limited.
+  passkey changes are rate limited. The counts are in the database, so a restart
+  doesn't reset them. If one can't be read, the request is refused.
+- Limits count each IPv4 address, and each /64 network for IPv6.
 - Pending grants are capped per source and per instance.
 - The CSP allows one script by its full address, `/admin/sign-in.js` on the
   control origin. Inline and third-party scripts are blocked.

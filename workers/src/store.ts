@@ -484,16 +484,20 @@ export async function adminSessionByHash(db: D1Like, hash: string, now: string):
   };
 }
 
-/** Authenticates the session if it still has its old secret and the SQL condition
- * holds. Everything is one UPDATE, so nothing can change in between. */
+/** Authenticates the session if it hasn't expired, still has its old secret, and
+ * the SQL condition holds. Everything is one UPDATE, so nothing can change in between. */
 function signIn(db: D1Like, s: SignIn, condition: string, ...args: unknown[]): D1PreparedLike {
   return db
     .prepare(
       `UPDATE admin_sessions SET session_hash = ?, authenticated = 1, expires_at = ?
-       WHERE id = ? AND session_hash = ? AND ${condition}`,
+       WHERE id = ? AND session_hash = ? AND expires_at > ? AND ${condition}`,
     )
-    .bind(s.newHash, s.expiresAt, s.sessionId, s.oldHash, ...args);
+    .bind(s.newHash, s.expiresAt, s.sessionId, s.oldHash, nowIso(), ...args);
 }
+
+// For the statement after signIn() in a batch. The new secret is random, so its
+// hash is stored only if that signIn() succeeded.
+const SIGNED_IN = `EXISTS (SELECT 1 FROM admin_sessions WHERE session_hash = ?)`;
 
 /** Returns false once any passkey exists. */
 export async function signInWithPasscode(db: D1Like, s: SignIn): Promise<boolean> {
@@ -557,12 +561,13 @@ export async function signInWithPasskey(
   db: D1Like,
   id: string,
   signCount: number,
-  now: string,
   s: SignIn,
 ): Promise<boolean> {
-  const [, session] = await db.batch([
-    db.prepare(`UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?`).bind(signCount, now, id),
+  const [session] = await db.batch([
     signIn(db, s, `EXISTS (SELECT 1 FROM passkeys WHERE id = ?)`, id),
+    db
+      .prepare(`UPDATE passkeys SET sign_count = max(sign_count, ?), last_used_at = ? WHERE id = ? AND ${SIGNED_IN}`)
+      .bind(signCount, nowIso(), id, s.newHash),
   ]);
   return (session?.meta.changes ?? 0) > 0;
 }
@@ -605,12 +610,11 @@ export async function takePasskeyChallenge(
 export async function useOwnerLink(
   db: D1Like,
   secretHash: string,
-  now: string,
   s: SignIn,
 ): Promise<boolean> {
   const [session] = await db.batch([
-    signIn(db, s, `EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ?)`, secretHash, now),
-    db.prepare(`DELETE FROM owner_links WHERE secret_hash = ? AND changes() = 1`).bind(secretHash),
+    signIn(db, s, `EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ?)`, secretHash, nowIso()),
+    db.prepare(`DELETE FROM owner_links WHERE secret_hash = ? AND ${SIGNED_IN}`).bind(secretHash, s.newHash),
   ]);
   return (session?.meta.changes ?? 0) > 0;
 }

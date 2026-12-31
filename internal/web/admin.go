@@ -64,9 +64,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 // only carries CSRF protection until the owner signs in.
 func (s *Server) anonymousSession(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if _, _, err := s.adminSession(r); err != nil {
-		sourceKey, _ := s.requestSource(r)
-		if !s.limiter.allow("session:"+sourceKey, 10, 15*time.Minute, s.now()) {
-			http.Error(w, "too many session requests", http.StatusTooManyRequests)
+		if !s.allow(w, r, "session", 10, 15*time.Minute, func() { http.Error(w, "too many session requests", http.StatusTooManyRequests) }) {
 			return "", false
 		}
 	}
@@ -84,9 +82,7 @@ func (s *Server) handleAdminLoginPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sourceKey, _ := s.requestSource(r)
-	if !s.limiter.allow("login:"+sourceKey, 5, 15*time.Minute, s.now()) {
-		http.Error(w, "too many attempts", http.StatusTooManyRequests)
+	if !s.allow(w, r, "login", 5, 15*time.Minute, func() { http.Error(w, "too many attempts", http.StatusTooManyRequests) }) {
 		return
 	}
 	next := sanitizeNext(r.FormValue("next"))
@@ -131,11 +127,13 @@ func (s *Server) passcodeRetired(w http.ResponseWriter, raw, next string) bool {
 	return true
 }
 
-// newSignIn prepares a new secret for a session that is about to sign in.
+// newSignIn prepares a new secret for a session that is about to sign in. Call
+// it last, because the sign-in checks expiry against the time read here.
 func (s *Server) newSignIn(session *store.AdminSession) (store.SignIn, string, error) {
 	raw, err := randomBase64(32)
+	now := s.now()
 	return store.SignIn{
-		SessionID: session.ID, OldHash: session.SessionHash, NewHash: s.hashLowEntropy(raw), ExpiresAt: s.now().Add(adminSessionLifetime),
+		SessionID: session.ID, OldHash: session.SessionHash, NewHash: s.hashLowEntropy(raw), Now: now, ExpiresAt: now.Add(adminSessionLifetime),
 	}, raw, err
 }
 
@@ -168,9 +166,11 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 	code := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("code")))
 	view := adminView{Title: "Activate device", Code: code, CSRF: s.csrfToken(raw)}
 	if code != "" {
-		sourceKey, _ := s.requestSource(r)
-		if !s.limiter.allow("lookup:"+sourceKey, 20, 10*time.Minute, s.now()) {
-			view.Error = "Too many code lookups. Try again later."
+		limited := func() { view.Error = "Too many code lookups. Try again later." }
+		if !s.allow(w, r, "lookup", 20, 10*time.Minute, limited) {
+			if view.Error == "" {
+				return // the count failed and allow has answered
+			}
 		} else {
 			grant, err := s.store.DeviceAuthorizationByUserCode(s.hashLowEntropy(normalizeUserCode(code)), s.now())
 			if err != nil || grant.Status != "pending" {

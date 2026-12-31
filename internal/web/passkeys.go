@@ -116,9 +116,9 @@ func (s *Server) optionsSession(w http.ResponseWriter, r *http.Request) (*store.
 		s.writeErr(w, http.StatusForbidden, "This page has expired. Reload it and try again.")
 		return nil, false
 	}
-	sourceKey, _ := s.requestSource(r)
-	if !s.limiter.allow("passkey-options:"+sourceKey, 30, 15*time.Minute, s.now()) {
+	if !s.allow(w, r, "passkey-options", 30, 15*time.Minute, func() {
 		s.writeErr(w, http.StatusTooManyRequests, "Too many attempts. Wait 15 minutes, then try again.")
+	}) {
 		return nil, false
 	}
 	return session, true
@@ -161,9 +161,9 @@ func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := sanitizeNext(r.FormValue("next"))
-	sourceKey, _ := s.requestSource(r)
-	if !s.limiter.allow("passkey-login:"+sourceKey, 10, 15*time.Minute, s.now()) {
+	if !s.allow(w, r, "passkey-login", 10, 15*time.Minute, func() {
 		s.renderAdminLogin(w, http.StatusTooManyRequests, raw, next, "Too many attempts. Wait 15 minutes, then try again.")
+	}) {
 		return
 	}
 	challenge, err := s.store.TakePasskeyChallenge(session.ID, "login", s.now())
@@ -178,7 +178,7 @@ func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		in, newRaw, err = s.newSignIn(session)
 	}
 	if err == nil {
-		err = s.store.SignInWithPasskey(passkey.ID, signCount, s.now(), in)
+		err = s.store.SignInWithPasskey(passkey.ID, signCount, in)
 	}
 	if err != nil {
 		log.Printf("passkey sign-in refused: %v", err)
@@ -363,12 +363,9 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) allowPasskeyChange(w http.ResponseWriter, r *http.Request, raw string) bool {
-	sourceKey, _ := s.requestSource(r)
-	if s.limiter.allow("passkey-change:"+sourceKey, 20, 15*time.Minute, s.now()) {
-		return true
-	}
-	s.renderPasskeys(w, http.StatusTooManyRequests, raw, "Too many attempts. Wait 15 minutes, then try again.")
-	return false
+	return s.allow(w, r, "passkey-change", 20, 15*time.Minute, func() {
+		s.renderPasskeys(w, http.StatusTooManyRequests, raw, "Too many attempts. Wait 15 minutes, then try again.")
+	})
 }
 
 // --- owner links --------------------------------------------------------------
@@ -413,14 +410,14 @@ func (s *Server) handleOwnerLinkPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sourceKey, _ := s.requestSource(r)
-	if !s.limiter.allow("owner-link:"+sourceKey, 10, 15*time.Minute, s.now()) {
+	if !s.allow(w, r, "owner-link", 10, 15*time.Minute, func() {
 		s.renderOwnerLink(w, http.StatusTooManyRequests, raw, "Too many attempts. Wait 15 minutes, then make a new link.")
+	}) {
 		return
 	}
 	in, newRaw, err := s.newSignIn(session)
 	if err == nil {
-		err = s.store.UseOwnerLink(hashHighEntropy(r.FormValue("secret")), s.now(), in)
+		err = s.store.UseOwnerLink(hashHighEntropy(r.FormValue("secret")), in)
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		s.renderOwnerLink(w, http.StatusUnauthorized, raw, "This link was already used or has expired. Make a new one.")

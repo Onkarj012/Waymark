@@ -73,6 +73,7 @@ HTML converts it atomically to raw.
 | `internal/web/passkeys.go` | passkey sign-in and management, one-time owner links |
 | `internal/web/sign-in.js` | the only script on control pages; the Workers port embeds this same file |
 | `internal/store/passkeys.go` | passkeys, single-use challenges, owner-link hashes |
+| `internal/store/ratelimit.go` | request limits; `workers/src/ratelimit.ts` runs the same statement |
 | `internal/web/id.go` | unguessable base62 page IDs (crypto/rand) |
 | `theme/theme.css` | **the** house stylesheet (source of truth) |
 | `theme/theme.go` | embeds `theme.css` and `favicon.svg` |

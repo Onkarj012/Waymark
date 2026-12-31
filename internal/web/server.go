@@ -41,7 +41,6 @@ type Server struct {
 	secureCookie     bool
 	trustForwardedIP bool
 	mux              *http.ServeMux
-	limiter          *rateLimiter
 	now              func() time.Time
 }
 
@@ -86,7 +85,7 @@ func NewConfigured(st *store.Store, cfg Config) (*Server, error) {
 		store: st, adminPasscode: cfg.AdminPasscode,
 		baseURL: publicURL, controlURL: controlURL, publicHost: publicHost, controlHost: controlHost,
 		tokenTTLDays: cfg.TokenTTLDays, trustForwardedIP: cfg.TrustForwardedIP,
-		secureCookie: secure, limiter: newRateLimiter(4096), now: time.Now,
+		secureCookie: secure, now: time.Now,
 	}
 	if control, err := url.Parse(controlURL); err == nil {
 		s.rpID = control.Hostname()

@@ -199,7 +199,14 @@ CREATE TABLE IF NOT EXISTS owner_links (
   created_at  TEXT NOT NULL,
   expires_at  TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_owner_links_expires ON owner_links(expires_at);`
+CREATE INDEX IF NOT EXISTS idx_owner_links_expires ON owner_links(expires_at);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key          TEXT PRIMARY KEY,
+  window_start TEXT NOT NULL,
+  count        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start);`
 	_, err := s.db.Exec(schema)
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)

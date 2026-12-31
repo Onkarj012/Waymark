@@ -56,7 +56,7 @@ func TestExpiredSignInRecordsAreSwept(t *testing.T) {
 	}
 }
 
-func TestSignInTablesMatchTheWorkersMigration(t *testing.T) {
+func TestSignInTablesMatchTheWorkersMigrations(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "pages.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -67,12 +67,14 @@ func TestSignInTablesMatchTheWorkersMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { workers.Close() })
-	migration, err := os.ReadFile("../../workers/migrations/0003_passkeys.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := workers.Exec(string(migration)); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"0001_init.sql", "0003_passkeys.sql"} {
+		migration, err := os.ReadFile("../../workers/migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := workers.Exec(string(migration)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	schema := func(db *sql.DB, table string) []string {
 		rows, err := db.Query(`SELECT name || ' ' || type || ' ' || "notnull" || ' ' || pk || ' ' || coalesce(dflt_value, '') FROM pragma_table_info(?)`, table)
@@ -90,7 +92,7 @@ func TestSignInTablesMatchTheWorkersMigration(t *testing.T) {
 		}
 		return out
 	}
-	for _, table := range []string{"passkeys", "passkey_challenges", "owner_links"} {
+	for _, table := range []string{"passkeys", "passkey_challenges", "owner_links", "rate_limits"} {
 		ours, theirs := schema(st.db, table), schema(workers, table)
 		if len(ours) == 0 || !reflect.DeepEqual(ours, theirs) {
 			t.Errorf("%s: Go %v, Workers %v", table, ours, theirs)
