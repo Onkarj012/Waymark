@@ -64,9 +64,10 @@ approve() {
 }
 
 echo "### Login"
-"$BIN/waymark" login --server $P --device-name "w-smoke" > $W/login.out 2>&1 & LP=$!
+"$BIN/waymark" login --no-browser --server $P --device-name "w-smoke" > $W/login.out 2>&1 & LP=$!
 approve $W/login.out; wait $LP; echo "  login exit=$?"
 "$BIN/waymark" status > $W/status.out 2>&1; echo "  status exit=$? $(grep -E 'Auth|Scopes' $W/status.out | tr '\n' ' ')"
+grep -q "stays connected while you use it" $W/status.out && pass "status explains renewal" || fail "status does not explain renewal"
 "$BIN/waymark" doctor > $W/doctor.out 2>&1; echo "  doctor exit=$? fails: $(grep -c '^FAIL' $W/doctor.out)"
 
 echo "### Pages"
@@ -95,7 +96,7 @@ MP4=$(jq -r '.. | .url? // empty' $W/assets.json | grep mp4 | head -1)
 "$BIN/waymark" asset upload $R/work/huge.bin > $W/a3.out 2>&1; echo "  1,500,001-byte asset exit=$? msg: $(head -1 $W/a3.out)"
 
 echo "### Read-only + revoke"
-WAYMARK_CONFIG_DIR=$R/wcfg-ro "$BIN/waymark" login --server $P --device-name w-ro --read-only > $W/ro.out 2>&1 & LP=$!
+WAYMARK_CONFIG_DIR=$R/wcfg-ro "$BIN/waymark" login --no-browser --server $P --device-name w-ro --read-only > $W/ro.out 2>&1 & LP=$!
 approve $W/ro.out; wait $LP
 WAYMARK_CONFIG_DIR=$R/wcfg-ro "$BIN/waymark" create --title RO $W/page.html > $W/ro2.out 2>&1; echo "  ro create exit=$? msg: $(head -1 $W/ro2.out)"
 WAYMARK_CONFIG_DIR=$R/wcfg-ro "$BIN/waymark" logout > $W/ro-logout.out 2>&1; echo "  ro logout(valid) exit=$? msg: $(tr '\n' ' ' < $W/ro-logout.out)"

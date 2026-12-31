@@ -8,7 +8,7 @@ code() { curl -s "${RES[@]}" -o /dev/null -w '%{http_code}' "$@"; }
 WAYMARK_ADMIN_PASSCODE="$(cat $R/passcode)" PUBLIC_BASE_URL=$P CONTROL_BASE_URL=$C DB_PATH=$D/db/wm.db PORT=$PORT setsid $R/bin/server >> $D/server.log 2>&1 < /dev/null &
 echo $! > $D/server.pid
 for _ in $(seq 50); do [ "$(code $C/healthz)" = 200 ] && break; sleep 0.1; done
-$R/bin/waymark login --server $P --device-name render-check > $D/l.out 2>&1 & LP=$!
+$R/bin/waymark login --no-browser --server $P --device-name render-check > $D/l.out 2>&1 & LP=$!
 for _ in $(seq 50); do grep -qE '[A-Z0-9]{4}-[A-Z0-9]{4}' $D/l.out && break; sleep 0.1; done
 uc=$(grep -oE '\b[A-Z0-9]{4}-[A-Z0-9]{4}\b' $D/l.out | head -1); jar=$D/jar
 page=$(curl -s "${RES[@]}" -c $jar -b $jar "$C/admin/login?next=/activate"); csrf=$(echo "$page" | grep -oE 'name="csrf" value="[^"]+"' | sed 's/.*value="//;s/"$//')

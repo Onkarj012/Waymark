@@ -90,7 +90,7 @@ approve() { # $1 = login output file, $2 = decision
 }
 
 echo "### Device login (scripted owner approval via admin form)"
-"$BIN/waymark" login --server $P --device-name "smoke-rw" > $W/login.out 2>&1 &
+"$BIN/waymark" login --no-browser --server $P --device-name "smoke-rw" > $W/login.out 2>&1 &
 LP=$!
 approve $W/login.out approved
 wait $LP; echo "  login exit=$? last: $(tail -1 $W/login.out)"
@@ -100,8 +100,11 @@ echo "  doctor: $("$BIN/waymark" doctor 2>&1 | tr '\n' ' ' | cut -c1-600)"
 "$BIN/waymark" doctor --json > $W/doctor.json 2>&1; echo "  doctor --json exit=$? status=$(jq -r '.status // .overall // "?"' $W/doctor.json 2>/dev/null) checks=$(jq -c '[.checks[]? | {code,status}]' $W/doctor.json 2>/dev/null | cut -c1-500)"
 grep -qiE 'wm_|bearer|"token"' $W/doctor.json && fail "doctor json may contain token" || pass "doctor json has no token-looking strings"
 
+out=$("$BIN/waymark" login --no-browser ${P#http://} 2>&1); echo "$out" | grep -q 'already connected' && pass "a second login stops: already connected" || fail "second login: $out"
+"$BIN/waymark" status | grep -q 'stays connected while you use it' && pass "status explains renewal" || fail "status does not explain renewal"
+
 echo "### Denied login"
-WAYMARK_CONFIG_DIR=$R/cfg-deny "$BIN/waymark" login --server $P --device-name "smoke-deny" > $W/deny.out 2>&1 &
+WAYMARK_CONFIG_DIR=$R/cfg-deny "$BIN/waymark" login --no-browser --server $P --device-name "smoke-deny" > $W/deny.out 2>&1 &
 LP=$!; approve $W/deny.out denied; wait $LP; echo "  denied login exit=$? last: $(tail -1 $W/deny.out)"
 
 echo "### Page lifecycle"
@@ -180,7 +183,7 @@ echo "  asset get: $("$BIN/waymark" asset get $AID 2>&1 | tr '\n' '|' | cut -c1-
 "$BIN/waymark" asset delete $AID > /dev/null 2>&1; echo "  asset delete exit=$?"
 
 echo "### Read-only device"
-WAYMARK_CONFIG_DIR=$R/cfg-ro "$BIN/waymark" login --server $P --device-name smoke-ro --read-only > $W/ro.out 2>&1 &
+WAYMARK_CONFIG_DIR=$R/cfg-ro "$BIN/waymark" login --no-browser --server $P --device-name smoke-ro --read-only > $W/ro.out 2>&1 &
 LP=$!; approve $W/ro.out approved; wait $LP
 echo "  ro list exit: $(WAYMARK_CONFIG_DIR=$R/cfg-ro "$BIN/waymark" list >/dev/null 2>&1; echo $?)"
 WAYMARK_CONFIG_DIR=$R/cfg-ro "$BIN/waymark" create --title RO $W/page.html > $W/ro2.out 2>&1; echo "  ro create exit=$? msg: $(head -1 $W/ro2.out)"
