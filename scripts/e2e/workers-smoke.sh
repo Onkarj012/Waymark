@@ -23,7 +23,7 @@ rm -f wrangler.control.toml wrangler.content.toml
 npm run -s configure -- --subdomain local-smoke --database-id 00000000-0000-4000-8000-000000000001 >/dev/null
 printf 'WAYMARK_ADMIN_PASSCODE="%s"\n' "$(cat $R/passcode)" > .dev.vars
 echo "### local D1 migrate"
-npx wrangler d1 migrations apply waymark --local --persist-to "$R/d1state" -c wrangler.control.toml 2>&1 | grep -E '0001|0002|✅|applied|error' | head -5
+npx wrangler d1 migrations apply waymark --local --persist-to "$R/d1state" -c wrangler.control.toml 2>&1 | grep -E '0001|0002|0003|✅|applied|error' | head -8
 VARS=(--var "PUBLIC_BASE_URL:$P" --var "CONTROL_BASE_URL:$C")
 npx wrangler dev -c wrangler.content.toml --ip 127.0.0.1 --port $PP --inspector-port 18611 --persist-to "$R/d1state" "${VARS[@]}" > $R/wd-content.log 2>&1 &
 CPID=$!
@@ -100,12 +100,25 @@ approve $W/ro.out; wait $LP
 WAYMARK_CONFIG_DIR=$R/wcfg-ro "$BIN/waymark" create --title RO $W/page.html > $W/ro2.out 2>&1; echo "  ro create exit=$? msg: $(head -1 $W/ro2.out)"
 WAYMARK_CONFIG_DIR=$R/wcfg-ro "$BIN/waymark" logout > $W/ro-logout.out 2>&1; echo "  ro logout(valid) exit=$? msg: $(tr '\n' ' ' < $W/ro-logout.out)"
 
+echo "### Owner link (two browsers use one link at the same time)"
+LINK=$(cd "$WD" && npm run -s owner-link -- --local --persist-to "$R/d1state" --print | grep -E '^http.*#')
+use_link() { # $1 = cookie jar, $2 = secret
+  local csrf
+  csrf=$(curl -s "${RES[@]}" -c "$1" -b "$1" "$C/admin/owner-link" | grep -oE 'name="csrf" value="[^"]+"' | sed 's/.*value="//;s/"$//')
+  curl -s "${RES[@]}" -c "$1" -b "$1" -o /dev/null -H "Origin: $C" --data-urlencode "csrf=$csrf" --data-urlencode "secret=$2" "$C/admin/owner-link"
+}
+rm -f "$R/wlink1" "$R/wlink2"
+use_link "$R/wlink1" "${LINK#*#}" & U1=$!; use_link "$R/wlink2" "${LINK#*#}" & U2=$!; wait $U1 $U2
+got="$(code -b "$R/wlink1" $C/admin/passkeys) $(code -b "$R/wlink2" $C/admin/passkeys)"
+case $got in "200 303"|"303 200") pass "one owner link signs in one browser" ;; *) fail "owner link sessions: $got" ;; esac
+
 echo "### Expiry via scheduled handler"
 echo "  scheduled trigger: $(code "$C/__scheduled?cron=0+*+*+*+*")"
 sleep 1; grep -iE 'sweep' $R/wd-control.log | tail -3 | sed 's/^/  /'
 "$BIN/waymark" delete $ID > /dev/null 2>&1; echo "  delete exit=$?; page now: $(code "$URL")"
 
 echo "### Logs redaction"
+grep -qF -- "${LINK#*#}" $R/wd-control.log && fail "owner link secret in control log" || pass "no owner link secret in control log"
 echo "  page ids in content log: $(grep -cE "/p/$ID|/a/[A-Za-z0-9]{12}/" $R/wd-content.log)"
 
 killtree() { local c; for c in $(ps -o pid= --ppid "$1"); do killtree "$c"; done; kill "$1" 2>/dev/null; }

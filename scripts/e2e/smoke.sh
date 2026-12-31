@@ -203,6 +203,18 @@ if [ -n "$rid" ]; then
 else fail "could not find revoke form"; fi
 st=$(curl -s "${RES[@]}" -b $R/jar -o /dev/null -w '%{http_code}' -H "Origin: $P" --data "csrf=x" "$C/admin/tokens/x/revoke"); echo "  revoke with foreign Origin -> $st"
 
+echo "### Owner link (two browsers use one link at the same time)"
+LINK=$(DB_PATH=$R/db/wm.db CONTROL_BASE_URL=$C "$BIN/server" owner-link --print | grep -E '^http.*#')
+use_link() { # $1 = cookie jar, $2 = secret
+  local csrf
+  csrf=$(curl -s "${RES[@]}" -c "$1" -b "$1" "$C/admin/owner-link" | grep -oE 'name="csrf" value="[^"]+"' | sed 's/.*value="//;s/"$//')
+  curl -s "${RES[@]}" -c "$1" -b "$1" -o /dev/null -H "Origin: $C" --data-urlencode "csrf=$csrf" --data-urlencode "secret=$2" "$C/admin/owner-link"
+}
+rm -f "$R/link1" "$R/link2"
+use_link "$R/link1" "${LINK#*#}" & U1=$!; use_link "$R/link2" "${LINK#*#}" & U2=$!; wait $U1 $U2
+got="$(code -b "$R/link1" $C/admin/passkeys) $(code -b "$R/link2" $C/admin/passkeys)"
+case $got in "200 303"|"303 200") pass "one owner link signs in one browser" ;; *) fail "owner link sessions: $got" ;; esac
+
 echo "### Expiry sweep + token expiry (DB clock moved back while server stopped)"
 stop_server
 python3 -I - "$R/db/wm.db" "$ID" <<'PY'
@@ -226,6 +238,7 @@ echo "### Logout revocation"
 ls $R/cfg/config.json >/dev/null 2>&1 && fail "config remains after logout" || pass "config removed after logout"
 
 echo "### Server log redaction"
+grep -qF -- "${LINK#*#}" $R/server.log && fail "owner link secret in server log" || pass "no owner link secret in server log"
 grep -cE '/p/[A-Za-z0-9]{12}|/a/[A-Za-z0-9]{12}' $R/server.log | sed 's/^/  page\/asset ids in server log: /'
 stop_server
 echo "done"
