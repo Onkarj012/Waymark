@@ -46,18 +46,32 @@ deleted by the first attempt that uses it.
 ## CLI Flow
 
 ```bash
-waymark login --server https://pages.example.com
+waymark login pages.example.com
 ```
 
 1. The CLI reads `/.well-known/waymark` from either configured origin.
 2. It generates a 256-bit device secret and requests a ten-minute grant.
-3. It prints the activation URL and an eight-character user code.
+3. It prints the activation URL and an eight-character user code, then opens the
+   URL in a browser.
 4. The owner opens the control URL, signs in as above, reviews the device label and
    scopes, then approves or denies it.
 5. The CLI polls at the server-provided interval and saves the returned token.
 
-Use `--device-name` to choose the approval label and `--read-only` to request
-only `pages:read`. The default scopes are `pages:read pages:write`.
+A bare host means HTTPS, or HTTP for loopback names. `--server` takes the same
+address. Flags go before the address:
+
+- `--device-name` sets the approval label. The default is the computer's name.
+- `--read-only` requests only `pages:read`. The default is
+  `pages:read pages:write`.
+- `--no-browser` only prints the URL. The CLI also doesn't open a browser over
+  SSH, without a display, or in CI. The URL is not a secret: approving it needs
+  the owner's sign-in.
+- `--force` connects again. Without it, the CLI stops if the saved token already
+  works on this instance with the same scopes.
+
+The CLI opens the URL only if it is on the control origin from discovery, and
+never through a shell. When a login replaces a token for the same instance, the
+CLI saves the new token first, then revokes the old one.
 
 Polling uses `authorization_pending`, `slow_down`, `access_denied`, and
 `expired_token` responses. Grants are single-use; approval and token issuance
@@ -66,9 +80,19 @@ token.
 
 ## Tokens And Sessions
 
-Device tokens default to 90 days. Configure a value from 1 through 365 with
-`WAYMARK_TOKEN_TTL_DAYS`. `waymark status` reports the credential kind,
-label, scopes, and expiry. `waymark logout` attempts server-side revocation and
+A device token ends after 90 days without use. Configure a value from 1 through
+365 with `WAYMARK_TOKEN_TTL_DAYS`. Using a token moves its end to that many days
+from now. The server writes this at most once a day per token, or every 12 hours
+when the setting is 1, so "Last used" can lag by a day. Renewal never shortens an
+expiry and never revives a revoked or expired token.
+
+**The trade-off:** a stolen token that stays in use does not run out by itself.
+The owner has to revoke it at `/admin/tokens`, which shows when each device was
+last used and when unused access ends.
+
+`GET /api/auth` returns `renewal_days`. Servers without it have fixed expiries.
+`waymark status` reports the credential kind, label, scopes, and how long access
+lasts. `waymark logout` attempts server-side revocation and
 always removes the local config, even when the service is unreachable.
 
 The admin UI lists active and revoked tokens at `/admin/tokens`. Owner sessions

@@ -31,15 +31,27 @@ elsewhere, then run the command again.
 ## Signing in
 
 **`no server configured` or `not logged in`**
-This computer hasn't joined an instance. Run `waymark login --server` with the
-instance's address.
+This computer hasn't joined an instance. Run `waymark login` with the instance's
+address, such as `waymark login pages.example.com`.
 
 **`server 401: unauthorized` or `device token authentication failed`**
-Access has expired or was revoked. Run `waymark login --server` again.
+The owner removed this computer, or it wasn't used for 90 days (or the time the
+owner chose). Run `waymark login` with the address again.
+
+**`This computer is already connected`**
+The saved access still works, so there is nothing to do. To replace it, run
+`waymark login --force` with the address.
+
+**The browser doesn't open during `waymark login`**
+Open the printed link yourself, on any device where the owner can sign in. The
+CLI doesn't open a browser over SSH, in CI, or without a display.
+
+**`this computer's old access could not be removed`**
+The new login worked. The owner can remove the older entry at `/admin/tokens`.
 
 **`server 308`, `server returned HTTP 308`, or `saved token belongs to a different control origin`**
 The instance moved to a new address. Ask the owner for it, then run
-`waymark login --server` with the new one.
+`waymark login` with the new one.
 
 **`device authorization expired`**
 The code lasts ten minutes. Run `waymark login` again and approve it sooner.
@@ -70,7 +82,8 @@ tag, and `<body>`.
 Move options ahead of the file or page ID: `waymark create --title "A" --ttl 7 a.html`.
 
 **`this device has read-only scope`**
-This computer joined with `--read-only`. Run `waymark login` again without it.
+This computer joined with `--read-only`. Run `waymark login` with
+the address again, without that option.
 
 **An update fails with HTTP 409**
 Someone changed the page after you downloaded it. Pull the current version into

@@ -100,7 +100,7 @@ curl --fail https://control.example.com/healthz
 curl --fail https://pages.example.com/healthz
 curl -s -o /dev/null -w '%{http_code}\n' https://pages.example.com/api/pages
 curl -s -o /dev/null -w '%{http_code}\n' https://control.example.com/p/abcdefghijkl
-waymark login --server https://pages.example.com
+waymark login pages.example.com
 waymark doctor
 ```
 

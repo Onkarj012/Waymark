@@ -23,11 +23,17 @@ Public page URLs are unguessable but are not access control. Anyone with a URL
 can view the page. Do not publish secrets or information that requires identity-
 based authorization.
 
-The management API uses finite-lived, scoped device tokens. The owner signs in
-on the control origin with a passkey or a one-time owner link. The deployment
-admin passcode signs the owner in only until the first passkey exists, and stays
-the key that signs sessions. It is never returned to the CLI. Use HTTPS outside
-loopback development and rotate the passcode after suspected exposure.
+The management API uses scoped device tokens that renew on use and end after a
+set time without use, 90 days by default. **A stolen token that stays in use does
+not run out by itself, so the owner has to remove it.** Check "Last used" at
+`/admin/tokens` and revoke any device you don't recognise or no longer use. This
+includes tokens stored in CI.
+
+The owner signs in on the control origin with a passkey or a one-time owner link.
+The deployment admin passcode signs the owner in only until the first passkey
+exists, and stays the key that signs sessions. It is never returned to the CLI.
+Use HTTPS outside loopback development and rotate the passcode after suspected
+exposure.
 
 Whoever can write to the database can become the owner. On Cloudflare that is
 anyone with D1 write access to the account. With the Go server it is anyone who

@@ -73,6 +73,7 @@ HTML converts it atomically to raw.
 | `internal/web/passkeys.go` | passkey sign-in and management, one-time owner links |
 | `internal/web/sign-in.js` | the only script on control pages; the Workers port embeds this same file |
 | `internal/store/passkeys.go` | passkeys, single-use challenges, owner-link hashes |
+| `internal/browser/browser.go` | opens a link in the local browser; used by `waymark login` and `server owner-link` |
 | `internal/store/ratelimit.go` | request limits; `workers/src/ratelimit.ts` runs the same statement |
 | `internal/web/id.go` | unguessable base62 page IDs (crypto/rand) |
 | `theme/theme.css` | **the** house stylesheet (source of truth) |
@@ -107,14 +108,14 @@ WAYMARK_TOKEN_TTL_DAYS=90 \
 DB_PATH=/tmp/cp.db PORT=8080 ./bin/server
 ```
 
-Device tokens default to 90 days; the explicit TTL above makes that local
+Device tokens end after 90 days unused; the explicit TTL above makes that local
 development behavior visible.
 
 End-to-end smoke test (server must be running on :8080):
 
 ```bash
 export WAYMARK_CONFIG_DIR=/tmp/cp-cfg     # isolate from your real login
-./bin/waymark login --server http://pages.localhost:8080
+./bin/waymark login --no-browser pages.localhost:8080
 # Open the printed URL, sign in with dev-admin-secret, and approve the device.
 cat > /tmp/smoke.html <<'HTML'
 <!DOCTYPE html>
@@ -194,6 +195,13 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
   up. The secret stays after `#` and only its hash is stored.
 - **Control pages run one script**, `/admin/sign-in.js`, allowed by its full URL in
   the CSP. No inline script, no third-party script, no front-end build step.
+- **Device tokens renew on use.** Each use moves the expiry to now plus
+  `WAYMARK_TOKEN_TTL_DAYS`, written at most once a day. The conditions live in the
+  `UPDATE` (`UseAPIToken`, `useApiToken`): never shorten an expiry, never revive a
+  revoked or expired token.
+- **`waymark login` prints before it opens a browser**, and opens only a link on
+  the discovered control origin, never through a shell. Tests replace
+  `openBrowser`, and scripts pass `--no-browser`.
 - **CLI credentials** are saved by device login to
   `~/.config/waymark/config.json` (mode `0600`). The server URL resolves
   by **flag → env → config**; tokens resolve by **environment token → saved

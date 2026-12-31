@@ -42,7 +42,7 @@ untouched:
 
 ```bash
 export WAYMARK_CONFIG_DIR=/tmp/waymark-config
-go run ./cmd/waymark login --server http://pages.localhost:8080
+go run ./cmd/waymark login pages.localhost:8080
 ```
 
 [AGENTS.md](AGENTS.md) explains the code layout and the rules that must not
