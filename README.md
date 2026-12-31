@@ -18,7 +18,9 @@ https://pages.example.com/p/k3Jx9QmT2vLa
 You run it yourself, on Cloudflare's free plan or your own server. A page can
 be anything a browser shows: a report, a chart, a map, a 3D model, a slide deck.
 
-![A drone design review published with Waymark](docs/demo/assets/shot-design-review.webp)
+[![A drone design review published with Waymark](docs/demo/assets/shot-design-review.webp)](https://waymark.leo4.dev/p/2GwHYvi2o0OJ)
+
+**[See the live demo](https://waymark.leo4.dev/p/soTxmaKRpwC8)**. AI agents made every page in it, and the data is made up.
 
 **Anyone with a page's link can read it.** Links are hard to guess and hidden
 from search engines, but there is no login on a page. Don't publish secrets.
