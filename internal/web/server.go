@@ -117,6 +117,7 @@ func NewConfigured(st *store.Store, cfg Config) (*Server, error) {
 
 	mux.HandleFunc("POST /api/auth/device/code", s.handleDeviceCode)
 	mux.HandleFunc("POST /api/auth/device/token", s.handleDeviceToken)
+	mux.HandleFunc("POST /api/auth/join", s.handleJoin)
 	mux.HandleFunc("POST /api/auth/revoke", s.auth("pages:read", s.handleSelfRevoke))
 	mux.HandleFunc("GET /activate", s.requireAdmin(s.handleActivate))
 	mux.HandleFunc("POST /activate", s.requireAdmin(s.handleActivateDecision))
@@ -134,7 +135,13 @@ func NewConfigured(st *store.Store, cfg Config) (*Server, error) {
 	mux.HandleFunc("POST /admin/logout", s.requireAdmin(s.handleAdminLogout))
 	mux.HandleFunc("GET /admin/tokens", s.requireAdmin(s.handleAdminTokens))
 	mux.HandleFunc("POST /admin/tokens/{id}/revoke", s.requireAdmin(s.handleAdminTokenRevoke))
+	mux.HandleFunc("GET /admin/invites", s.requireAdmin(s.handleInviteGet))
+	mux.HandleFunc("POST /admin/invites", s.requireAdmin(s.handleInviteCreate))
+	mux.HandleFunc("POST /admin/invites/{id}/cancel", s.requireAdmin(s.handleInviteCancel))
+	mux.HandleFunc("GET /join", s.handleJoinPage)
 	mux.HandleFunc("GET /admin/style.css", s.handleAdminCSS)
+	mux.HandleFunc("GET /admin/overpass.woff2", s.handleOwnerFont)
+	mux.HandleFunc("GET /admin/overpass-OFL.txt", s.handleOwnerFontLicence)
 
 	s.mux = mux
 	return s, nil
@@ -143,12 +150,20 @@ func NewConfigured(st *store.Store, cfg Config) (*Server, error) {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
 	start := time.Now()
-	if strings.EqualFold(r.Host, s.controlHost) {
+	control := strings.EqualFold(r.Host, s.controlHost)
+	if control {
 		s.setControlHeaders(rec)
 	}
-	if !s.routeAllowed(r) {
+	person := control && !strings.HasPrefix(r.URL.Path, "/api/")
+	_, route := s.mux.Handler(r)
+	switch allowed := s.routeAllowed(r); {
+	case !allowed && person:
+		s.nothingHere(rec, r, http.StatusMisdirectedRequest)
+	case !allowed:
 		http.Error(rec, "misdirected request", http.StatusMisdirectedRequest)
-	} else {
+	case route == "" && person:
+		s.nothingHere(rec, r, http.StatusNotFound)
+	default:
 		s.mux.ServeHTTP(rec, r)
 	}
 	log.Printf("%s %s -> %d (%s)", r.Method, logPath(r.URL.Path), rec.status, time.Since(start).Round(time.Millisecond))
@@ -538,7 +553,7 @@ func (s *Server) routeAllowed(r *http.Request) bool {
 		return r.URL.Path == "/" || r.URL.Path == "/theme.css" || isFavicon(r.URL.Path) || r.URL.Path == "/.well-known/waymark" || strings.HasPrefix(r.URL.Path, "/p/") || strings.HasPrefix(r.URL.Path, "/a/")
 	}
 	if host == strings.ToLower(s.controlHost) {
-		return isFavicon(r.URL.Path) || r.URL.Path == "/.well-known/waymark" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/activate" || strings.HasPrefix(r.URL.Path, "/admin/")
+		return isFavicon(r.URL.Path) || r.URL.Path == "/.well-known/waymark" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/activate" || r.URL.Path == "/join" || strings.HasPrefix(r.URL.Path, "/admin/")
 	}
 	return false
 }

@@ -12,9 +12,9 @@ repo at `/tmp/wm-release/clean` with `npm ci` done in `workers/`.
 
 | Script | What it covers |
 |---|---|
-| `smoke.sh` | Go server: startup misconfig errors, host isolation (421), discovery, scripted device approval/denial, status/doctor, create/list/get/update (CAS + 409)/pull/delete, validator, 413, assets (types, headers, ranges, 416, limits), read-only scope, admin revoke, one-time owner link, expiry sweep, token expiry, logout, log redaction |
+| `smoke.sh` | Go server: startup misconfig errors, host isolation (421), discovery, scripted device approval/denial, status/doctor, create/list/get/update (CAS + 409)/pull/delete, validator, 413, assets (types, headers, ranges, 416, limits), read-only scope, admin revoke, one-time owner link, one-time invite, expiry sweep, token expiry, logout, log redaction |
 | `workers-smoke.sh` | Same contract against two local `wrangler dev` Workers sharing one local D1 (parity) |
-| `login-browser.mjs` | Owner sign-in in headless Chrome with a virtual passkey, against either server: owner link, add a passkey, sign in, approve a device, passcode refused, recovery. Saves screenshots in light, dark, and phone width. Start the server first; usage is at the top of the file |
+| `login-browser.mjs` | The owner pages in headless Chrome with a virtual passkey, against either server: owner link, add a passkey, sign in, approve, deny and remove a computer without JavaScript, make, open, use and cancel an invite, passcode refused, recovery. Checks widths down to 320px and 44px targets. Saves screenshots at 1280 and 390px, light and dark. Start the server first; usage is at the top of the file |
 | `compat.sh` | Old server + new CLI, in-place Go DB upgrade, old CLI + new server |
 | `gen-render-assets.py`, `render-setup.sh`, `kinds.tmpl.html`, `reveal.tmpl.html` | Publishes one fixture page that loads every pinned recipe in `report-kinds.md` and writes pass/fail to `window.__results` |
 

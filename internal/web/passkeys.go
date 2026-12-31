@@ -4,10 +4,10 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"errors"
-	"html/template"
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,8 +23,6 @@ const (
 	passkeyChallengeLifetime = 5 * time.Minute
 	ownerLinkLifetime        = 10 * time.Minute
 	maxPasskeyLabelBytes     = 120
-
-	ownerLinkCommand = `<p><code>docker compose exec waymark /app/server owner-link</code></p><p class="muted">Without Docker, run <code>server owner-link</code> with the server's own settings.</p>`
 )
 
 //go:embed sign-in.js
@@ -47,9 +45,10 @@ func (owner) WebAuthnDisplayName() string                  { return "Waymark own
 func (o owner) WebAuthnCredentials() []webauthn.Credential { return o.credentials }
 
 type passkeyRow struct {
-	store.Passkey
-	Works     bool // made for this control address
-	Removable bool
+	ID, Name, RPID  string
+	Added, LastUsed string
+	Works           bool // made for this control address
+	Removable       bool
 }
 
 func (s *Server) passkeyRows(passkeys []store.Passkey) []passkeyRow {
@@ -59,11 +58,25 @@ func (s *Server) passkeyRows(passkeys []store.Passkey) []passkeyRow {
 			working++
 		}
 	}
+	now := s.now()
 	rows := make([]passkeyRow, 0, len(passkeys))
 	for _, p := range passkeys {
 		works := p.RPID == s.rpID
-		rows = append(rows, passkeyRow{Passkey: p, Works: works, Removable: working > 1 || (working == 1 && !works)})
+		rows = append(rows, passkeyRow{
+			ID: p.ID, Name: shownName(p.Label), RPID: p.RPID, Added: "Added " + shortDate(p.CreatedAt), LastUsed: lastUsedText(p.LastUsedAt, now),
+			Works: works, Removable: working > 1 || (working == 1 && !works),
+		})
 	}
+	// The ones that work come first.
+	slices.SortStableFunc(rows, func(a, b passkeyRow) int {
+		switch {
+		case a.Works == b.Works:
+			return 0
+		case a.Works:
+			return -1
+		}
+		return 1
+	})
 	return rows
 }
 
@@ -89,16 +102,18 @@ func (s *Server) handleSignInScript(w http.ResponseWriter, r *http.Request) {
 
 // postSession checks the form, origin, session, and CSRF token of a POST.
 func (s *Server) postSession(w http.ResponseWriter, r *http.Request) (*store.AdminSession, string, bool) {
-	if !parseAdminForm(w, r) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil {
+		s.problem(w, r, http.StatusBadRequest, "That didn't work", "Waymark could not read the form. Go back and try again.")
 		return nil, "", false
 	}
 	if !s.validOrigin(r) {
-		http.Error(w, "invalid origin", http.StatusForbidden)
+		s.problem(w, r, http.StatusForbidden, "That didn't work", "The request didn't come from this page. Go back, reload the page, and try again.")
 		return nil, "", false
 	}
 	session, raw, err := s.adminSession(r)
 	if err != nil || !s.validCSRF(raw, r.FormValue("csrf")) {
-		http.Error(w, expiredPage, http.StatusForbidden)
+		s.expired(w, r)
 		return nil, "", false
 	}
 	return session, raw, true
@@ -117,7 +132,7 @@ func (s *Server) optionsSession(w http.ResponseWriter, r *http.Request) (*store.
 		return nil, false
 	}
 	if !s.allow(w, r, "passkey-options", 30, 15*time.Minute, func() {
-		s.writeErr(w, http.StatusTooManyRequests, "Too many attempts. Wait 15 minutes, then try again.")
+		s.writeErr(w, http.StatusTooManyRequests, tooManyAttempts)
 	}) {
 		return nil, false
 	}
@@ -162,13 +177,13 @@ func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	next := sanitizeNext(r.FormValue("next"))
 	if !s.allow(w, r, "passkey-login", 10, 15*time.Minute, func() {
-		s.renderAdminLogin(w, http.StatusTooManyRequests, raw, next, "Too many attempts. Wait 15 minutes, then try again.")
+		s.renderAdminLogin(w, r, http.StatusTooManyRequests, raw, next, tooManyAttempts)
 	}) {
 		return
 	}
 	challenge, err := s.store.TakePasskeyChallenge(session.ID, "login", s.now())
 	if err != nil {
-		s.renderAdminLogin(w, http.StatusUnauthorized, raw, next, "That sign-in attempt expired. Try again.")
+		s.renderAdminLogin(w, r, http.StatusUnauthorized, raw, next, "That sign-in attempt expired. Try again.")
 		return
 	}
 	passkey, signCount, err := s.verifyPasskeyLogin(challenge, r.FormValue("credential"))
@@ -182,7 +197,7 @@ func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		log.Printf("passkey sign-in refused: %v", err)
-		s.renderAdminLogin(w, http.StatusUnauthorized, raw, next, "That passkey didn't work. It may have been removed. Try another one, or use an owner link.")
+		s.renderAdminLogin(w, r, http.StatusUnauthorized, raw, next, "That passkey didn't work. It may have been removed. Try another one, or use an owner link.")
 		return
 	}
 	s.setAdminCookie(w, newRaw, adminSessionLifetime)
@@ -240,18 +255,27 @@ func (s *Server) verifyPasskeyLogin(challenge, response string) (*store.Passkey,
 
 func (s *Server) handlePasskeys(w http.ResponseWriter, r *http.Request) {
 	_, raw, _ := s.adminSession(r)
-	s.renderPasskeys(w, http.StatusOK, raw, "")
+	s.renderPasskeys(w, r, http.StatusOK, raw, "")
 }
 
-func (s *Server) renderPasskeys(w http.ResponseWriter, status int, raw, message string) {
+func (s *Server) renderPasskeys(w http.ResponseWriter, r *http.Request, status int, raw, message string) {
 	passkeys, err := s.store.ListPasskeys()
 	if err != nil {
-		http.Error(w, "could not list passkeys", http.StatusInternalServerError)
+		s.broken(w, r, "list your passkeys", err)
 		return
 	}
-	tmpl := template.Must(adminPage.Clone())
-	template.Must(tmpl.New("content").Parse(`<section><h1>Passkeys</h1><p role="alert"{{if not .Error}} hidden{{end}}>{{.Error}}</p>{{range .Passkeys}}<article><p><strong>{{.Label}}</strong></p><p class="muted">Added {{.CreatedAt.Format "Jan 2, 2006"}}<br>{{if .LastUsedAt}}Last used {{.LastUsedAt.Format "Jan 2, 2006"}}{{else}}Not used yet{{end}}{{if not .Works}}<br>Made for {{.RPID}}. It doesn't work on this address.{{end}}</p>{{if .Removable}}<form method="post" action="/admin/passkeys/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger" type="submit" aria-label="Remove {{.Label}}">Remove</button></form>{{else if .Works}}<p class="muted">To remove this passkey, add another one first.</p>{{end}}</article>{{else}}<p>You have no passkeys yet. Add one to sign in with your fingerprint, face, or device PIN. After that, the admin passcode no longer signs you in.</p>{{end}}</section><section><h2>Add a passkey</h2><form method="post" action="/admin/passkeys" data-passkey="create" data-options="/admin/passkeys/options"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="credential"><label for="label">Name</label><input id="label" name="label" placeholder="My laptop" required maxlength="60" autocomplete="off"><div class="actions"><button type="submit">Add passkey</button></div></form><noscript><p>Passkeys need JavaScript. Turn it on for this page.</p></noscript></section><p><a href="/admin/tokens">Device tokens</a></p><form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form>`))
-	s.renderAdminStatus(w, status, tmpl, adminView{Title: "Passkeys", Passkeys: s.passkeyRows(passkeys), CSRF: s.csrfToken(raw), Error: message})
+	view := adminView{Title: "Passkeys", Current: "passkeys", SignedIn: true, Passkeys: s.passkeyRows(passkeys), Error: message}
+	page, working := "passkeys", 0
+	for _, row := range view.Passkeys {
+		if row.Works {
+			working++
+		}
+	}
+	view.Summary = passkeysSummary(working, len(passkeys))
+	if len(passkeys) == 0 {
+		page = "first-passkey"
+	}
+	s.render(w, status, raw, page, view)
 }
 
 func (s *Server) handlePasskeyAddOptions(w http.ResponseWriter, r *http.Request) {
@@ -293,23 +317,23 @@ func (s *Server) handlePasskeyAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	label := strings.TrimSpace(r.FormValue("label"))
 	if label == "" || len(label) > maxPasskeyLabelBytes {
-		s.renderPasskeys(w, http.StatusBadRequest, raw, "Give the passkey a shorter name, such as My laptop.")
+		s.renderPasskeys(w, r, http.StatusBadRequest, raw, "Give the passkey a shorter name, such as My laptop.")
 		return
 	}
 	challenge, err := s.store.TakePasskeyChallenge(session.ID, "register", s.now())
 	if err != nil {
-		s.renderPasskeys(w, http.StatusBadRequest, raw, "That attempt expired. Try again.")
+		s.renderPasskeys(w, r, http.StatusBadRequest, raw, "That attempt expired. Try again.")
 		return
 	}
 	credential, err := s.verifyPasskeyRegistration(challenge, r.FormValue("credential"))
 	if err != nil {
 		log.Printf("passkey refused: %v", err)
-		s.renderPasskeys(w, http.StatusBadRequest, raw, "Waymark could not check that passkey, so it wasn't added. Try again.")
+		s.renderPasskeys(w, r, http.StatusBadRequest, raw, "Waymark could not check that passkey, so it wasn't added. Try again.")
 		return
 	}
 	id, err := randomBase64(12)
 	if err != nil {
-		http.Error(w, "could not add passkey", http.StatusInternalServerError)
+		s.broken(w, r, "add the passkey", err)
 		return
 	}
 	err = s.store.AddPasskey(store.Passkey{
@@ -317,11 +341,11 @@ func (s *Server) handlePasskeyAdd(w http.ResponseWriter, r *http.Request) {
 		RPID: s.rpID, Label: label, SignCount: credential.Authenticator.SignCount, BackupEligible: credential.Flags.BackupEligible, CreatedAt: s.now(),
 	})
 	if errors.Is(err, store.ErrPasskeyExists) {
-		s.renderPasskeys(w, http.StatusConflict, raw, "That passkey is already in the list.")
+		s.renderPasskeys(w, r, http.StatusConflict, raw, "That passkey is already in the list.")
 		return
 	}
 	if err != nil {
-		http.Error(w, "could not add passkey", http.StatusInternalServerError)
+		s.broken(w, r, "add the passkey", err)
 		return
 	}
 	http.Redirect(w, r, "/admin/passkeys", http.StatusSeeOther)
@@ -352,11 +376,11 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.store.RemovePasskey(r.PathValue("id"), s.rpID)
 	if errors.Is(err, store.ErrLastPasskey) {
-		s.renderPasskeys(w, http.StatusConflict, raw, "Add another passkey before you remove this one.")
+		s.renderPasskeys(w, r, http.StatusConflict, raw, "Add another passkey before you remove this one.")
 		return
 	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		http.Error(w, "could not remove passkey", http.StatusInternalServerError)
+		s.broken(w, r, "remove the passkey", err)
 		return
 	}
 	http.Redirect(w, r, "/admin/passkeys", http.StatusSeeOther)
@@ -364,7 +388,7 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) allowPasskeyChange(w http.ResponseWriter, r *http.Request, raw string) bool {
 	return s.allow(w, r, "passkey-change", 20, 15*time.Minute, func() {
-		s.renderPasskeys(w, http.StatusTooManyRequests, raw, "Too many attempts. Wait 15 minutes, then try again.")
+		s.renderPasskeys(w, r, http.StatusTooManyRequests, raw, tooManyAttempts)
 	})
 }
 
@@ -396,13 +420,7 @@ func (s *Server) handleOwnerLink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderOwnerLink(w, http.StatusOK, raw, "")
-}
-
-func (s *Server) renderOwnerLink(w http.ResponseWriter, status int, raw, message string) {
-	tmpl := template.Must(adminPage.Clone())
-	template.Must(tmpl.New("content").Parse(`<section><h1>Sign in with an owner link</h1><p role="alert"{{if not .Error}} hidden{{end}}>{{.Error}}</p><p>This signs in this browser as the owner for 30 days. The link then stops working.</p><form method="post" action="/admin/owner-link" data-owner-link><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="secret"><div class="actions"><button type="submit" disabled>Sign in as owner</button></div></form><noscript><p>Owner links need JavaScript. Turn it on for this page.</p></noscript></section><section><h2>Need a new link?</h2><p>Run this on the machine that hosts Waymark:</p>` + ownerLinkCommand + `</section>`))
-	s.renderAdminStatus(w, status, tmpl, adminView{Title: "Owner link", CSRF: s.csrfToken(raw), Error: message})
+	s.render(w, http.StatusOK, raw, "owner-link", adminView{Title: "Owner link"})
 }
 
 func (s *Server) handleOwnerLinkPost(w http.ResponseWriter, r *http.Request) {
@@ -410,9 +428,7 @@ func (s *Server) handleOwnerLinkPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.allow(w, r, "owner-link", 10, 15*time.Minute, func() {
-		s.renderOwnerLink(w, http.StatusTooManyRequests, raw, "Too many attempts. Wait 15 minutes, then make a new link.")
-	}) {
+	if !s.allow(w, r, "owner-link", 10, 15*time.Minute, func() { s.tooMany(w, r) }) {
 		return
 	}
 	in, newRaw, err := s.newSignIn(session)
@@ -420,12 +436,16 @@ func (s *Server) handleOwnerLinkPost(w http.ResponseWriter, r *http.Request) {
 		err = s.store.UseOwnerLink(hashHighEntropy(r.FormValue("secret")), in)
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		s.renderOwnerLink(w, http.StatusUnauthorized, raw, "This link was already used or has expired. Make a new one.")
+		passkeys, err := s.store.ListPasskeys()
+		if err != nil {
+			s.broken(w, r, "check your passkeys", err)
+			return
+		}
+		s.render(w, http.StatusUnauthorized, raw, "owner-link-used", adminView{Title: "Owner link", Passkeys: s.passkeyRows(passkeys)})
 		return
 	}
 	if err != nil {
-		log.Printf("owner link: %v", err)
-		http.Error(w, "could not use owner link", http.StatusInternalServerError)
+		s.broken(w, r, "use the owner link", err)
 		return
 	}
 	s.setAdminCookie(w, newRaw, adminSessionLifetime)

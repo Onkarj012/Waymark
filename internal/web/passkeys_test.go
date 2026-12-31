@@ -690,7 +690,7 @@ func TestSignInReplacesTheSessionCookie(t *testing.T) {
 		// A second tab has the new cookie but its page still has the old token.
 		tab := testBrowser{t: t, h: h, cookie: b.cookie, csrf: old.csrf}
 		for _, path := range []string{"/admin/login", "/admin/login/passkey/options", "/admin/owner-link", "/activate", "/admin/passkeys", "/admin/logout"} {
-			if status, body := tab.post(path); status != http.StatusForbidden || !strings.Contains(body, "This page has expired.") {
+			if status, body := tab.post(path); status != http.StatusForbidden || !strings.Contains(body, "This page has expired") {
 				t.Errorf("%s: stale tab %s = %d %s", tt.name, path, status, body)
 			}
 		}

@@ -92,10 +92,70 @@ func loginAddress(value string) (string, error) {
 	return normalizeServerURL(value)
 }
 
-func loginWithDevice(options loginOptions) error {
-	// Every other command uses this token over the saved one.
+// refuseEnvironmentToken stops a login that would change nothing, because every
+// other command uses WAYMARK_TOKEN over the saved token.
+func refuseEnvironmentToken() error {
 	if os.Getenv("WAYMARK_TOKEN") != "" {
 		return errors.New("WAYMARK_TOKEN is set, so other commands would ignore this login; run `unset WAYMARK_TOKEN`, then try again")
+	}
+	return nil
+}
+
+// discoverControl returns the control origin of the instance at server.
+func discoverControl(server string) (string, error) {
+	discovery, err := discover(server)
+	if err != nil {
+		message := fmt.Sprintf("device discovery failed: %v", err)
+		var statusErr discoveryStatusError
+		if errors.As(err, &statusErr) && statusErr.status == http.StatusNotFound {
+			message += "; upgrade the Waymark deployment, then retry"
+		}
+		return "", errors.New(message)
+	}
+	if !discovery.DeviceAuthorization || discovery.ControlURL == "" {
+		return "", errors.New("this instance does not support device login")
+	}
+	controlURL, err := normalizeServerURL(discovery.ControlURL)
+	if err != nil {
+		return "", fmt.Errorf("server returned an unsafe control URL: %w", err)
+	}
+	return controlURL, nil
+}
+
+func sameOrigin(saved, controlURL string) bool {
+	origin, err := normalizeServerURL(saved)
+	return err == nil && origin == controlURL
+}
+
+// accessToReplace returns a client for the saved token if it belongs to
+// controlURL and may still work, and what the server said about it. The saved
+// token goes only to the origin it was made for.
+func accessToReplace(existing config, controlURL string) (*client, authInfoResponse, bool) {
+	if existing.Token == "" || !sameOrigin(existing.URL, controlURL) {
+		return nil, authInfoResponse{}, false
+	}
+	old := &client{base: controlURL, token: existing.Token}
+	info, status, err := old.authInfo()
+	if err == nil && status == http.StatusUnauthorized {
+		return nil, info, false
+	}
+	return old, info, err == nil && status == http.StatusOK
+}
+
+// removeReplaced ends the access that a new token replaced. Call it only after
+// the new token is saved.
+func removeReplaced(old *client) {
+	if old == nil {
+		return
+	}
+	if err := old.do(http.MethodPost, "/api/auth/revoke", map[string]any{}, nil); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: this computer's old access could not be removed: %v\n  The owner can remove it at %s/admin/tokens\n", err, old.base)
+	}
+}
+
+func loginWithDevice(options loginOptions) error {
+	if err := refuseEnvironmentToken(); err != nil {
+		return err
 	}
 	existing, err := loadConfig()
 	if err != nil {
@@ -117,41 +177,20 @@ func loginWithDevice(options loginOptions) error {
 	if err != nil {
 		return err
 	}
-
-	discovery, err := discover(server)
+	controlURL, err := discoverControl(server)
 	if err != nil {
-		message := fmt.Sprintf("device discovery failed: %v", err)
-		var statusErr discoveryStatusError
-		if errors.As(err, &statusErr) && statusErr.status == http.StatusNotFound {
-			message += "; upgrade the Waymark deployment, then retry"
-		}
-		return errors.New(message)
-	}
-	if !discovery.DeviceAuthorization || discovery.ControlURL == "" {
-		return errors.New("this instance does not support device login")
-	}
-	controlURL, err := normalizeServerURL(discovery.ControlURL)
-	if err != nil {
-		return fmt.Errorf("server returned an unsafe control URL: %w", err)
+		return err
 	}
 	scopes := []string{"pages:read", "pages:write"}
 	if options.readOnly {
 		scopes = []string{"pages:read"}
 	}
 
-	// The saved token goes only to the origin it was made for.
-	var replaced *client
-	if saved, err := normalizeServerURL(existing.URL); err == nil && saved == controlURL && existing.Token != "" {
-		old := &client{base: controlURL, token: existing.Token}
-		info, status, err := old.authInfo()
-		if err != nil || status != http.StatusUnauthorized {
-			replaced = old
-		}
-		if err == nil && status == http.StatusOK && !options.force && slices.Equal(info.Scopes, scopes) {
-			fmt.Printf("✓ This computer is already connected to %s as %q.\n", controlURL, info.Label)
-			fmt.Println("  To connect it again, use --force.")
-			return nil
-		}
+	replaced, info, works := accessToReplace(existing, controlURL)
+	if works && !options.force && slices.Equal(info.Scopes, scopes) {
+		fmt.Printf("✓ This computer is already connected to %s as %q.\n", controlURL, info.Label)
+		fmt.Println("  To connect it again, use --force.")
+		return nil
 	}
 
 	if options.deviceName == "" {
@@ -186,11 +225,7 @@ func loginWithDevice(options loginOptions) error {
 	}
 	fmt.Printf("✓ Logged in to %s\n", controlURL)
 	fmt.Printf("  saved to %s\n", configPath())
-	if replaced != nil {
-		if err := replaced.do(http.MethodPost, "/api/auth/revoke", map[string]any{}, nil); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: this computer's old access could not be removed: %v\n  The owner can remove it at %s/admin/tokens\n", err, controlURL)
-		}
-	}
+	removeReplaced(replaced)
 	return nil
 }
 

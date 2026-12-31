@@ -5,6 +5,10 @@ export const CONTROL_HOST = "control.localhost";
 export const PUBLIC_HOST = "pages.localhost";
 export const ADMIN_PASSCODE = "admin-secret";
 
+/** The policy on every control response. internal/web/owner_pages_test.go has the same. */
+export const CONTROL_POLICY =
+  "default-src 'none'; script-src http://control.localhost/admin/sign-in.js; connect-src 'self'; style-src 'self'; font-src 'self'; img-src http://control.localhost/favicon.svg; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
 /** Env for the content worker: only what both workers share. Deliberately
  * has no WAYMARK_ADMIN_PASSCODE — the content worker must never need one
  * (see workers/src/config.ts). */

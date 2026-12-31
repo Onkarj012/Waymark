@@ -1,39 +1,59 @@
-// Ports the owner-facing admin UI from internal/web/admin.go: sign-in,
-// device activation/approval, and the token list. Templates are manual
-// string interpolation (Workers has no html/template) — every dynamic value
-// that can contain publisher/attacker-controlled text (device labels, the
-// echoed activation code, form fields) is passed through escapeHtml(), the
-// equivalent of html/template's automatic contextual escaping.
+// Ports the owner-facing admin UI from internal/web/admin.go and invites.go:
+// sign-in, device approval, the device list, and invites. owner-pages.ts holds
+// the HTML.
 
 import {
+  base64UrlDecode,
   constantTimeHexEqual,
   constantTimeSecretEqual,
+  hashHighEntropy,
   hashLowEntropy,
   normalizeUserCode,
   randomBase64Url,
 } from "./crypto";
 import { BodyTooLargeError, readBodyText } from "./body";
-import { escapeHtml } from "./render";
 import { getCookie, serializeCookie } from "./cookies";
-import { formatAdminDate, formatAdminDateTime } from "./dates";
+import {
+  approvePageHtml,
+  cleanName,
+  countWord,
+  decisionPageHtml,
+  devicesPageHtml,
+  enterCodePageHtml,
+  joinPageHtml,
+  loginPageHtml,
+  problemPageHtml,
+  type DevicesView,
+  type PageSession,
+} from "./owner-pages";
 import { requestSource } from "./auth";
 import { rateLimitAllow } from "./ratelimit";
 import {
   adminSessionByHash,
+  cancelInvite,
   createAdminSession,
+  createInvite,
   deleteAdminSession,
   deviceAuthorizationByUserCode,
   decideDeviceAuthorization,
   listApiTokens,
+  listInvites,
   listPasskeys,
   nowIso,
   revokeApiToken,
   signInWithPasscode,
 } from "./store";
-import { NotFoundError, type AdminSession, type APIToken, type D1Like, type DeviceAuthorization, type SignIn } from "./types";
+import { OWNER_CSS, OWNER_FONT_BASE64, OWNER_FONT_LICENCE } from "./theme.generated";
+import { NotFoundError, type AdminSession, type D1Like, type SignIn } from "./types";
 
 export const PRE_AUTH_SESSION_LIFETIME_SECONDS = 15 * 60;
 export const ADMIN_SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
+const INVITE_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const MAX_OPEN_INVITES = 20;
+const MAX_INVITE_NAME_LENGTH = 60; // characters, as in the form
+
+export const TOO_MANY = "Too many attempts. Wait 15 minutes, then try again.";
+const INVALID_CODE = "That code is invalid or expired.";
 
 export interface AdminCtx {
   db: D1Like;
@@ -48,11 +68,13 @@ export interface AdminCtx {
 // --- headers / cookies -------------------------------------------------------
 
 export const SIGN_IN_SCRIPT_PATH = "/admin/sign-in.js";
+const DEVICES_PATH = "/admin/tokens";
 
 /** Only the outermost response knows the control origin, so it alone allows the
- * one script. Without an origin, no script may run. */
+ * one script and the one image. Without an origin, neither may load. */
 export function controlSecurityHeaders(controlUrl?: string): Record<string, string> {
   const script = controlUrl ? `script-src ${controlUrl}${SIGN_IN_SCRIPT_PATH}; connect-src 'self'; ` : "";
+  const icon = controlUrl ? `img-src ${controlUrl}/favicon.svg; ` : "";
   return {
     "Cache-Control": "no-store",
     // Chrome serializes same-origin form submissions with Origin: null under
@@ -60,7 +82,7 @@ export function controlSecurityHeaders(controlUrl?: string): Record<string, stri
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
-      `default-src 'none'; ${script}style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      `default-src 'none'; ${script}style-src 'self'; font-src 'self'; ${icon}form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   };
 }
 
@@ -138,7 +160,32 @@ async function ensureAdminSession(
   return { raw, setCookie: setAdminCookieHeader(ctx, raw, PRE_AUTH_SESSION_LIFETIME_SECONDS) };
 }
 
-export const EXPIRED_PAGE = "This page has expired. Go back, reload the page, and try again.";
+/** The owner pages need the session's CSRF token and whether it is signed in. */
+export async function pageSession(ctx: AdminCtx, raw: string, signedIn: boolean): Promise<PageSession> {
+  return { csrf: await csrfToken(ctx, raw), signedIn };
+}
+
+/** Answers a person's request that can't go on. */
+export async function problemPage(
+  ctx: AdminCtx,
+  request: Request,
+  status: number,
+  title: string,
+  message: string,
+): Promise<Response> {
+  // The database may be what failed, so this page has to work without it.
+  const lookup = await currentAdminSession(ctx, request, nowIso()).catch(() => null);
+  const session = await pageSession(ctx, lookup?.raw ?? "", lookup?.session.authenticated ?? false);
+  return htmlResponse(status, problemPageHtml(session, title, message));
+}
+
+export function expiredPage(ctx: AdminCtx, request: Request): Promise<Response> {
+  return problemPage(ctx, request, 403, "This page has expired", "Go back, reload the page, and try again.");
+}
+
+export function tooManyPage(ctx: AdminCtx, request: Request): Promise<Response> {
+  return problemPage(ctx, request, 429, "Too many attempts", "Wait 15 minutes, then try again.");
+}
 
 /** Checks the form, origin, session, and CSRF token of a POST. A slow body can
  * outlast a session, link, or code, so the clock is read only after it arrives.
@@ -147,14 +194,17 @@ export async function postSession(
   ctx: AdminCtx,
   request: Request,
 ): Promise<Response | (SessionLookup & { form: URLSearchParams; now: string })> {
-  const refuse = (status: number, message: string) =>
-    new Response(message, { status, headers: controlSecurityHeaders() });
   const form = await parseAdminForm(request);
-  if (!form) return refuse(400, "invalid form");
-  if (!validOrigin(ctx, request)) return refuse(403, "invalid origin");
+  if (!form) {
+    return problemPage(ctx, request, 400, "That didn't work", "Waymark could not read the form. Go back and try again.");
+  }
+  if (!validOrigin(ctx, request)) {
+    const message = "The request didn't come from this page. Go back, reload the page, and try again.";
+    return problemPage(ctx, request, 403, "That didn't work", message);
+  }
   const now = nowIso();
   const lookup = await currentAdminSession(ctx, request, now);
-  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) return refuse(403, EXPIRED_PAGE);
+  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) return expiredPage(ctx, request);
   return { ...lookup, form, now };
 }
 
@@ -197,67 +247,19 @@ export async function parseAdminForm(request: Request): Promise<URLSearchParams 
 }
 
 export function sanitizeNext(value: string): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/activate";
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return DEVICES_PATH;
   try {
     const u = new URL(value, "http://placeholder.invalid");
-    if (u.origin !== "http://placeholder.invalid") return "/activate";
+    if (u.origin !== "http://placeholder.invalid") return DEVICES_PATH;
     // Go's url.RequestURI() (used by sanitizeNext in admin.go) omits the
     // fragment, so match that here.
     return u.pathname + u.search;
   } catch {
-    return "/activate";
+    return DEVICES_PATH;
   }
 }
 
-// --- templates ------------------------------------------------------------------
-
-export function pageShell(title: string, content: string): string {
-  return (
-    `<!doctype html>\n` +
-    `<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n` +
-    `<title>${escapeHtml(title)} - Waymark</title><link rel="stylesheet" href="/admin/style.css"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><script src="${SIGN_IN_SCRIPT_PATH}" defer></script></head>\n` +
-    `<body><main><header><a href="/admin/tokens">Waymark</a><span>Control</span></header>${content}</main></body></html>`
-  );
-}
-
-export const ADMIN_CSS =
-  `:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif}body{margin:0;background:#f5f6f7;color:#17191c}main{max-width:42rem;margin:3rem auto;padding:0 1rem}header{display:flex;justify-content:space-between;margin-bottom:2rem}section{background:#fff;border:1px solid #dfe2e5;border-radius:6px;padding:1.5rem;margin-bottom:1rem}label{display:block;font-weight:600;margin:.75rem 0 .25rem}input{box-sizing:border-box;width:100%;padding:.65rem;border:1px solid #a9afb5;border-radius:4px}button{padding:.65rem 1rem;border:0;border-radius:4px;background:#1769aa;color:#fff;font-weight:600;cursor:pointer}.danger{background:#a62b2b}button:disabled{opacity:.6;cursor:default}h2{font-size:1.15rem}section>:first-child{margin-top:0}section>:last-child{margin-bottom:0}[role=alert]{color:#a62b2b;font-weight:600}.actions{display:flex;gap:.75rem;margin-top:1rem}.muted{color:#687078;font-size:.9rem}code{font-family:ui-monospace,monospace;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){body{background:#111315;color:#e8eaed}section{background:#191c1f;border-color:#34393e}input{background:#111315;color:#fff;border-color:#596169}a{color:#77bdf2}.muted{color:#aab0b6}[role=alert]{color:#f2a09a}}`;
-
-export const SCRIPT_NOTE = `<noscript><p>Passkeys need JavaScript. Turn it on for this page.</p></noscript>`;
-export const OWNER_LINK_COMMAND =
-  `<p>Run this in the <code>workers</code> folder you deploy Waymark from:</p><p><code>npm run owner-link</code></p>`;
-
-export function alertContent(error: string): string {
-  return `<p role="alert"${error ? "" : " hidden"}>${escapeHtml(error)}</p>`;
-}
-
-export function signOutForm(csrf: string): string {
-  return (
-    `<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-    `<button type="submit">Sign out</button></form>`
-  );
-}
-
-function loginContent(next: string, csrf: string, hasPasskeys: boolean, error: string): string {
-  const hidden =
-    `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-    `<input type="hidden" name="next" value="${escapeHtml(next)}">`;
-  const form = hasPasskeys
-    ? `<form method="post" action="/admin/login/passkey" data-passkey="get" data-options="/admin/login/passkey/options">` +
-      `${hidden}<input type="hidden" name="credential">` +
-      `<div class="actions"><button type="submit" autofocus>Sign in with a passkey</button></div></form>${SCRIPT_NOTE}`
-    : `<form method="post" action="/admin/login">${hidden}` +
-      `<label for="passcode">Admin passcode</label>` +
-      `<input id="passcode" name="passcode" type="password" required autofocus autocomplete="current-password">` +
-      `<div class="actions"><button type="submit">Sign in</button></div></form>` +
-      `<p class="muted">After you add a passkey, the passcode stops working here.</p>`;
-  return (
-    `<section><h1>Owner sign in</h1>${alertContent(error)}${form}</section>` +
-    `<section><h2>${hasPasskeys ? "No passkey with you?" : "No passcode?"}</h2>` +
-    `<p>A one-time owner link signs you in too.</p>${OWNER_LINK_COMMAND}` +
-    `<p>The link works once and expires after 10 minutes.</p></section>`
-  );
-}
+// --- responses ------------------------------------------------------------------
 
 export async function loginPage(
   ctx: AdminCtx,
@@ -268,86 +270,31 @@ export async function loginPage(
   setCookie?: string,
 ): Promise<Response> {
   const hasPasskeys = (await listPasskeys(ctx.db)).length > 0;
-  const headers = controlSecurityHeaders();
-  if (setCookie) headers["Set-Cookie"] = setCookie;
-  return htmlResponse(
-    status,
-    pageShell("Sign in", loginContent(next, await csrfToken(ctx, raw), hasPasskeys, error)),
-    headers,
-  );
-}
-
-function activateContent(opts: { code: string; csrf: string; error?: string; grant?: DeviceAuthorization }): string {
-  const header =
-    `<h1>Activate a device</h1>` + (opts.error ? `<p>${escapeHtml(opts.error)}</p>` : "");
-  if (opts.grant) {
-    const g = opts.grant;
-    return (
-      `<section>${header}` +
-      `<p><strong>${escapeHtml(g.deviceLabel)}</strong></p>` +
-      `<p class="muted">Scopes: <code>${escapeHtml(g.scopes)}</code><br>` +
-      `Requested ${formatAdminDateTime(g.createdAt)}<br>` +
-      `Source: ${escapeHtml(g.sourceHint)}</p>` +
-      `<form method="post" action="/activate">` +
-      `<input type="hidden" name="csrf" value="${escapeHtml(opts.csrf)}">` +
-      `<input type="hidden" name="code" value="${escapeHtml(opts.code)}">` +
-      `<div class="actions">` +
-      `<button name="decision" value="approved" type="submit">Approve</button>` +
-      `<button class="danger" name="decision" value="denied" type="submit">Deny</button>` +
-      `</div></form></section>`
-    );
-  }
-  return (
-    `<section>${header}` +
-    `<form method="get" action="/activate">` +
-    `<label for="code">Device code</label>` +
-    `<input id="code" name="code" value="${escapeHtml(opts.code)}" placeholder="ABCD-EFGH" required autofocus>` +
-    `<div class="actions"><button type="submit">Continue</button></div></form></section>`
-  );
-}
-
-function decisionContent(decision: string): string {
-  return `<section><h1>Device ${escapeHtml(decision)}</h1><p>You can return to the terminal.</p></section>`;
-}
-
-function tokensContent(tokens: APIToken[], csrf: string): string {
-  const items = tokens.length
-    ? tokens
-        .map((t) => {
-          const used = t.lastUsedAt ? `Last used ${formatAdminDate(t.lastUsedAt)}` : `Not used yet`;
-          const ends = t.revokedAt ? `Revoked` : `Ends ${formatAdminDate(t.expiresAt)} if unused`;
-          const form = t.revokedAt
-            ? ""
-            : `<form method="post" action="/admin/tokens/${escapeHtml(t.id)}/revoke">` +
-              `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-              `<button class="danger" type="submit">Revoke</button></form>`;
-          return (
-            `<article><p><strong>${escapeHtml(t.deviceLabel)}</strong> <code>${escapeHtml(t.displayPrefix)}</code></p>` +
-            `<p class="muted">${escapeHtml(t.scopes)}<br>${used}<br>${ends}</p>${form}</article>`
-          );
-        })
-        .join("")
-    : `<p>No device tokens have been issued.</p>`;
-  return (
-    `<section><h1>Device tokens</h1>${items}</section>` +
-    `<p><a href="/admin/passkeys">Passkeys</a></p>${signOutForm(csrf)}`
-  );
+  const html = loginPageHtml(await pageSession(ctx, raw, false), next, hasPasskeys, error);
+  return htmlResponse(status, html, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 export function htmlResponse(status: number, body: string, headers?: HeadersInit): Response {
   return new Response(body, {
     status,
-    headers: { "Content-Type": "text/html; charset=utf-8", ...headers },
+    headers: { ...controlSecurityHeaders(), "Content-Type": "text/html; charset=utf-8", ...headers },
   });
 }
 
 // --- handlers ---------------------------------------------------------------
 
-export async function handleAdminCSS(): Promise<Response> {
-  return new Response(ADMIN_CSS, {
-    headers: { ...controlSecurityHeaders(), "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" },
+function staticFile(body: BodyInit, contentType: string, cacheControl: string): Response {
+  return new Response(body, {
+    headers: { ...controlSecurityHeaders(), "Content-Type": contentType, "Cache-Control": cacheControl },
   });
 }
+
+// Browsers keep the font for a year. A changed font needs a new file name.
+const FONT_CACHING = "public, max-age=31536000, immutable";
+
+export const handleAdminCSS = () => staticFile(OWNER_CSS, "text/css; charset=utf-8", "no-store");
+export const handleOwnerFont = () => staticFile(base64UrlDecode(OWNER_FONT_BASE64)!, "font/woff2", FONT_CACHING);
+export const handleOwnerFontLicence = () => staticFile(OWNER_FONT_LICENCE, "text/plain; charset=utf-8", FONT_CACHING);
 
 /** Returns the browser's session, or starts a short one that only carries CSRF
  * protection until the owner signs in. */
@@ -360,7 +307,7 @@ export async function anonymousSession(
   if (!existing) {
     const { sourceKey } = await requestSource(request, ctx.adminPasscode, ctx.trustForwardedIp);
     if (!(await rateLimitAllow(ctx.db, `session:${sourceKey}`, 10, 15 * 60, now))) {
-      return new Response("too many session requests", { status: 429, headers: controlSecurityHeaders() });
+      return tooManyPage(ctx, request);
     }
   }
   return ensureAdminSession(ctx, request, now);
@@ -377,11 +324,11 @@ export async function handleAdminLoginPost(ctx: AdminCtx, request: Request): Pro
   const checked = await postSession(ctx, request);
   if (checked instanceof Response) return checked;
   const { session, raw, form, now } = checked;
+  const next = sanitizeNext(form.get("next") ?? "");
   const { sourceKey } = await requestSource(request, ctx.adminPasscode, ctx.trustForwardedIp);
   if (!(await rateLimitAllow(ctx.db, `login:${sourceKey}`, 5, 15 * 60, now))) {
-    return new Response("too many attempts", { status: 429, headers: controlSecurityHeaders() });
+    return loginPage(ctx, 429, raw, next, TOO_MANY);
   }
-  const next = sanitizeNext(form.get("next") ?? "");
   const retired = async () =>
     (await listPasskeys(ctx.db)).length > 0
       ? loginPage(ctx, 403, raw, next, "The passcode no longer signs you in. Use a passkey or an owner link.")
@@ -395,12 +342,19 @@ export async function handleAdminLoginPost(ctx: AdminCtx, request: Request): Pro
   const { signIn, setCookie } = await newSignIn(ctx, session);
   if (!(await signInWithPasscode(ctx.db, signIn))) {
     // A passkey was added since the check, or another tab signed in first.
-    return (await retired()) ?? new Response(EXPIRED_PAGE, { status: 403, headers: controlSecurityHeaders() });
+    return (await retired()) ?? expiredPage(ctx, request);
   }
   return new Response(null, {
     status: 303,
     headers: { ...controlSecurityHeaders(), Location: next, "Set-Cookie": setCookie },
   });
+}
+
+/** The page that holds the form posted to path. A browser can't open the form's
+ * own address after signing in again. */
+function formPage(path: string): string {
+  if (path === "/activate") return path;
+  return path.startsWith("/admin/passkeys") ? "/admin/passkeys" : DEVICES_PATH;
 }
 
 /** Wraps a handler so it is only reachable with an authenticated admin
@@ -416,7 +370,7 @@ export function requireAdmin(
     const lookup = await currentAdminSession(ctx, request, now);
     if (!lookup || !lookup.session.authenticated) {
       const url = new URL(request.url);
-      const nextPath = sanitizeNext(url.pathname + url.search);
+      const nextPath = request.method === "GET" ? sanitizeNext(url.pathname + url.search) : formPage(url.pathname);
       const headers: Record<string, string> = {
         ...controlSecurityHeaders(),
         Location: `/admin/login?next=${encodeURIComponent(nextPath)}`,
@@ -427,61 +381,101 @@ export function requireAdmin(
   })();
 }
 
+async function enterCodePage(ctx: AdminCtx, status: number, raw: string, code = "", error = ""): Promise<Response> {
+  return htmlResponse(status, enterCodePageHtml(await pageSession(ctx, raw, true), ctx.controlUrl, code, error));
+}
+
 export async function handleActivate(ctx: AdminCtx, request: Request): Promise<Response> {
   const now = nowIso();
-  const lookup = await currentAdminSession(ctx, request, now);
-  const raw = lookup?.raw ?? "";
-  const url = new URL(request.url);
-  const code = (url.searchParams.get("code") ?? "").trim().toUpperCase();
-  const csrf = await csrfToken(ctx, raw);
-
-  let error: string | undefined;
-  let grant: DeviceAuthorization | undefined;
-  if (code !== "") {
-    const { sourceKey } = await requestSource(request, ctx.adminPasscode, ctx.trustForwardedIp);
-    if (!(await rateLimitAllow(ctx.db, `lookup:${sourceKey}`, 20, 10 * 60, now))) {
-      error = "Too many code lookups. Try again later.";
-    } else {
-      const hash = await hashLowEntropy(ctx.adminPasscode, normalizeUserCode(code));
-      const outcome = await deviceAuthorizationByUserCode(ctx.db, hash, now);
-      if (outcome.kind !== "found" || outcome.grant.status !== "pending") {
-        error = "That code is invalid or expired.";
-      } else {
-        grant = outcome.grant;
-      }
-    }
+  const raw = (await currentAdminSession(ctx, request, now))?.raw ?? "";
+  const code = (new URL(request.url).searchParams.get("code") ?? "").trim().toUpperCase();
+  if (code === "") return enterCodePage(ctx, 200, raw);
+  const { sourceKey } = await requestSource(request, ctx.adminPasscode, ctx.trustForwardedIp);
+  if (!(await rateLimitAllow(ctx.db, `lookup:${sourceKey}`, 20, 10 * 60, now))) {
+    return enterCodePage(ctx, 429, raw, code, "Too many codes. Wait 10 minutes, then try again.");
   }
-  return htmlResponse(
-    200,
-    pageShell("Activate device", activateContent({ code, csrf, error, grant })),
-    controlSecurityHeaders(),
-  );
+  const normalized = normalizeUserCode(code);
+  const outcome = await deviceAuthorizationByUserCode(ctx.db, await hashLowEntropy(ctx.adminPasscode, normalized), now);
+  if (outcome.kind !== "found" || outcome.grant.status !== "pending") return enterCodePage(ctx, 200, raw, code, INVALID_CODE);
+  return htmlResponse(200, approvePageHtml(await pageSession(ctx, raw, true), outcome.grant, normalized, now));
 }
 
 export async function handleActivateDecision(ctx: AdminCtx, request: Request): Promise<Response> {
   const checked = await postSession(ctx, request);
   if (checked instanceof Response) return checked;
-  const { form } = checked;
+  const { form, raw } = checked;
   const decision = form.get("decision") ?? "";
   if (decision !== "approved" && decision !== "denied") {
-    return new Response("invalid decision", { status: 400, headers: controlSecurityHeaders() });
+    return problemPage(ctx, request, 400, "That didn't work", "Go back, then choose Approve or Deny.");
   }
   const code = (form.get("code") ?? "").trim().toUpperCase();
   const hash = await hashLowEntropy(ctx.adminPasscode, normalizeUserCode(code));
-  const outcome = await decideDeviceAuthorization(ctx.db, hash, decision, nowIso());
-  if (outcome.kind !== "decided") {
-    return new Response("code is invalid or expired", { status: 400, headers: controlSecurityHeaders() });
+  const found = await deviceAuthorizationByUserCode(ctx.db, hash, nowIso());
+  if (found.kind !== "found" || (await decideDeviceAuthorization(ctx.db, hash, decision, nowIso())).kind !== "decided") {
+    return enterCodePage(ctx, 400, raw, code, INVALID_CODE);
   }
-  return htmlResponse(200, pageShell(`Device ${decision}`, decisionContent(decision)), controlSecurityHeaders());
+  return htmlResponse(200, decisionPageHtml(await pageSession(ctx, raw, true), found.grant, decision));
+}
+
+async function devicesPage(ctx: AdminCtx, status: number, raw: string, view?: DevicesView): Promise<Response> {
+  const [tokens, invites] = await Promise.all([listApiTokens(ctx.db), listInvites(ctx.db)]);
+  return htmlResponse(status, devicesPageHtml(await pageSession(ctx, raw, true), tokens, invites, nowIso(), view));
 }
 
 export async function handleAdminTokens(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const lookup = await currentAdminSession(ctx, request, now);
-  const csrf = await csrfToken(ctx, lookup?.raw ?? "");
-  const tokens = await listApiTokens(ctx.db);
-  return htmlResponse(200, pageShell("Device tokens", tokensContent(tokens, csrf)), controlSecurityHeaders());
+  return devicesPage(ctx, 200, (await currentAdminSession(ctx, request, nowIso()))?.raw ?? "");
 }
+
+// --- invites --------------------------------------------------------------------
+
+/** What an invite link shows in a browser. The secret is after "#", so it never
+ * gets here, and the page starts no session. */
+export async function handleJoinPage(ctx: AdminCtx): Promise<Response> {
+  return htmlResponse(200, joinPageHtml(await pageSession(ctx, "", false)));
+}
+
+export async function handleInviteCreate(ctx: AdminCtx, request: Request): Promise<Response> {
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
+  const { form, raw } = checked;
+  const full = form.get("access") === "full";
+  const name = cleanName(form.get("name") ?? "");
+  if (name === "" || [...name].length > MAX_INVITE_NAME_LENGTH) {
+    return devicesPage(ctx, 400, raw, {
+      error: "Give the computer a short name, such as Kitchen laptop.", name, nameProblem: true, full,
+    });
+  }
+  const secret = randomBase64Url(32);
+  const now = nowIso();
+  const invite = {
+    id: randomBase64Url(12),
+    deviceLabel: name,
+    scopes: full ? "pages:read pages:write" : "pages:read",
+    createdAt: now,
+    expiresAt: new Date(Date.parse(now) + INVITE_LIFETIME_MS).toISOString(),
+  };
+  if (!(await createInvite(ctx.db, invite, await hashHighEntropy(secret), MAX_OPEN_INVITES))) {
+    return devicesPage(ctx, 409, raw, {
+      error: `You have ${countWord(MAX_OPEN_INVITES)} open invites. Cancel one first.`, name, full,
+    });
+  }
+  // The only time the secret is shown, so this can't redirect.
+  return devicesPage(ctx, 200, raw, { ready: { name, full, command: `waymark join '${ctx.controlUrl}/join#${secret}'` } });
+}
+
+export async function handleInviteCancel(ctx: AdminCtx, request: Request, id: string): Promise<Response> {
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
+  await cancelInvite(ctx.db, id);
+  return toDevices();
+}
+
+/** Also answers a browser that opens the invite form's address again. */
+export function toDevices(): Response {
+  return new Response(null, { status: 303, headers: { ...controlSecurityHeaders(), Location: DEVICES_PATH } });
+}
+
+// --- removing a computer and signing out -------------------------------------------
 
 export async function handleAdminTokenRevoke(ctx: AdminCtx, request: Request, tokenId: string): Promise<Response> {
   const checked = await postSession(ctx, request);
@@ -489,15 +483,10 @@ export async function handleAdminTokenRevoke(ctx: AdminCtx, request: Request, to
   try {
     await revokeApiToken(ctx.db, tokenId, checked.now);
   } catch (err) {
-    if (!(err instanceof NotFoundError)) {
-      return new Response("could not revoke token", { status: 500, headers: controlSecurityHeaders() });
-    }
     // NotFound is treated as a no-op success, matching Go's errors.Is(err, store.ErrNotFound) guard.
+    if (!(err instanceof NotFoundError)) throw err;
   }
-  return new Response(null, {
-    status: 303,
-    headers: { ...controlSecurityHeaders(), Location: "/admin/tokens" },
-  });
+  return toDevices();
 }
 
 export async function handleAdminLogout(ctx: AdminCtx, request: Request): Promise<Response> {

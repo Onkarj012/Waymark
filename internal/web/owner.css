@@ -1,0 +1,385 @@
+/* The owner pages of both servers, served at /admin/style.css. The Workers port
+   embeds this same file. The policy blocks inline styles, so every style is here.
+   Overpass is under the SIL Open Font License: see overpass-OFL.txt. */
+
+@font-face {
+  font-family: "Overpass";
+  src: url("overpass.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+  /* The font's own metrics seat text high in a button. These centre capitals. */
+  ascent-override: 96%;
+  descent-override: 28%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light dark;
+  --ground: #ffffff;
+  --ink: #0a0a0a;
+  --quiet: #5a5366;
+  --line: #ddd8e6;
+  --edge: #857d95;
+  --plate: #f3effb;
+  --way: #6b3ad1;
+  --way-strong: #5527b5;
+  --on-way: #ffffff;
+  --stop: #b3202c;
+  --on-stop: #ffffff;
+  --sans: "Overpass", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #08070b;
+    --ink: #ffffff;
+    --quiet: #aca5ba;
+    --line: #2a2633;
+    --edge: #766e87;
+    --plate: #17141f;
+    --way: #a887f5;
+    --way-strong: #c0a7fa;
+    --on-way: #08070b;
+    --stop: #ff8d8d;
+    --on-stop: #08070b;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 1.0625rem/1.5 var(--sans);
+  overflow-wrap: break-word;
+}
+
+[hidden] { display: none !important; }
+
+/* Names come from other people. bdi keeps their text direction to themselves,
+   and a name without spaces wraps instead of widening the page. */
+bdi { overflow-wrap: anywhere; }
+
+h1, h2, h3, p, ul, dl, dd, fieldset { margin: 0; padding: 0; }
+p { text-wrap: pretty; }
+ul { list-style: none; }
+fieldset { border: 0; min-width: 0; }
+
+h1 {
+  font-size: clamp(2.5rem, 1.7rem + 3.4vw, 4.25rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+/* Not in the design: a long name would push the decision off the screen. */
+h1.long { font-size: clamp(1.5rem, 1.25rem + 1.1vw, 2.25rem); line-height: 1.1; }
+
+h2 { font-size: 1.5rem; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; }
+
+a { color: var(--way); text-underline-offset: 0.2em; }
+a:hover { color: var(--way-strong); }
+
+:focus-visible { outline: 3px solid var(--way); outline-offset: 4px; }
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.quiet { color: var(--quiet); }
+
+/* The mark. The arrow is solid when the way is open and an outline when it is not. */
+
+.arms { fill: var(--ink); }
+.arrow { fill: var(--way); }
+.arrow-open { fill: none; stroke: var(--way); stroke-width: 1.5; }
+.arrow-closed { fill: none; stroke: var(--edge); stroke-width: 1.5; }
+
+/* Buttons, fields and commands are plates of one height. */
+
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.75rem 1.25rem;
+  border: 2px solid var(--way);
+  border-radius: 0;
+  background: var(--way);
+  color: var(--on-way);
+  font: 700 1.25rem/1.2 var(--sans);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.button:hover { background: var(--way-strong); border-color: var(--way-strong); color: var(--on-way); }
+
+.button:disabled { opacity: 0.6; cursor: default; }
+
+.button-plain { background: transparent; border-color: var(--ink); color: var(--ink); }
+.button-plain:hover { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+
+.button-stop { background: var(--stop); border-color: var(--stop); color: var(--on-stop); }
+.button-stop:hover { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+
+.field { display: grid; gap: 0.5rem; }
+.field label, legend { padding: 0; font-weight: 700; }
+
+.field input {
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.5rem 1rem;
+  border: 2px solid var(--edge);
+  border-radius: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 1.125rem/1.4 var(--sans);
+}
+.field input::placeholder { color: var(--quiet); opacity: 1; }
+.field input:focus-visible { border-color: var(--way); outline-offset: 0; }
+.field input[aria-invalid="true"] { border-color: var(--stop); }
+
+code { font-family: var(--mono); font-size: 0.92em; }
+
+.alert { color: var(--stop); font-weight: 700; }
+
+.command {
+  display: block;
+  padding: 1rem 1.25rem;
+  background: var(--plate);
+  color: var(--ink);
+  font: 500 1rem/1.5 var(--mono);
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.open-invites { margin-top: 3rem; }
+
+/* Top bar on signed-in pages. The small arrow points at the page you are on. */
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0.75rem 1.5rem;
+}
+.home { display: flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; margin-left: -0.5rem; }
+.home svg { width: 1.75rem; height: 1.75rem; }
+.bar nav { display: flex; gap: 1.25rem; }
+.bar nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--quiet);
+  font-weight: 700;
+  text-decoration: none;
+}
+.bar nav a:hover { color: var(--ink); }
+.bar nav a[aria-current] { color: var(--ink); }
+.bar nav a svg { position: absolute; left: 50%; bottom: -0.25rem; width: 1rem; margin-left: -0.5rem; }
+.bar form { margin-left: auto; }
+.sign-out {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--quiet);
+  font: 700 1.0625rem/1.5 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sign-out:hover { color: var(--ink); }
+
+/* Sign pages: one mark, one decision. */
+
+.post {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 3rem;
+}
+
+.sign {
+  display: grid;
+  gap: 1.625rem;
+  align-content: start;
+  width: max(17rem, min(100%, 48svh));
+  max-width: 100%;
+}
+.sign > svg { display: block; width: 100%; height: auto; }
+.sign form { display: grid; gap: 1rem; }
+
+.words { display: grid; gap: 1.25rem; align-content: start; max-width: 30rem; }
+.words h2 { margin-bottom: -0.75rem; }
+.lead { font-size: 1.375rem; line-height: 1.35; }
+
+.sign-code { width: 100%; max-width: 26rem; gap: 1.25rem; }
+
+/* On a phone the whole decision has to fit on one screen, so the code is the
+   sign and the small mark in the top bar carries the outlined arrow. */
+.sign-code > svg { display: none; }
+
+/* Nine characters fill the width of the sign. */
+.code {
+  font-size: min(4.375rem, calc((100vw - 3rem) / 5.85));
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; }
+.facts dt { color: var(--quiet); }
+
+.sign:has(.button:hover, .button:focus-visible) .arrow { transform: translateY(-2px); }
+.arrow { transition: transform 160ms ease-out; }
+.arrives { animation: arrive 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes arrive { from { transform: translateY(16px); } }
+
+/* List pages stay quiet. */
+
+.desk {
+  display: grid;
+  gap: 3rem;
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+.desk header { display: grid; gap: 0.75rem; }
+
+.jump { display: inline-flex; align-items: center; justify-self: start; min-height: 2.75rem; font-weight: 700; }
+
+.rows { margin-top: 1.5rem; border-top: 1px solid var(--line); }
+.rows > li {
+  position: relative;
+  padding: 1.25rem 0 1.25rem 2.75rem;
+  border-bottom: 1px solid var(--line);
+}
+.rows > li > svg { position: absolute; left: 0; top: 1.625rem; width: 1.625rem; }
+.rows h2, .rows h3 { padding-right: 6.5rem; font-size: 1.25rem; font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; }
+.rows .line { color: var(--quiet); }
+.rows h2 + .line, .rows h3 + .line { margin-top: 0.25rem; padding-right: 6.5rem; }
+.rows .note { margin-top: 0.25rem; }
+.glyph-open { fill: none; stroke: var(--way); stroke-width: 4; }
+
+.remove summary, .cancel button {
+  position: absolute;
+  top: 1rem;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 5.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 2px solid var(--edge);
+  background: none;
+  color: var(--ink);
+  font: 700 1.0625rem/1.5 var(--sans);
+  list-style: none;
+  cursor: pointer;
+}
+.remove summary::-webkit-details-marker { display: none; }
+.remove summary:hover, .cancel button:hover { border-color: var(--ink); }
+.remove .keep, .remove[open] .ask { display: none; }
+.remove[open] .keep { display: inline; }
+.remove form { display: grid; gap: 1rem; margin-top: 1rem; max-width: 24rem; }
+.remove .button { min-height: 3.25rem; font-size: 1.0625rem; }
+
+.make { display: grid; gap: 1.5rem; align-content: start; scroll-margin-top: 1rem; }
+.make form { display: grid; gap: 1.5rem; }
+
+.pick { display: grid; gap: 0.25rem; }
+.pick legend { margin-bottom: 0.25rem; }
+.pick label { display: grid; grid-template-columns: 1.5rem 1fr; gap: 0 0.75rem; min-height: 2.75rem; padding: 0.5rem 0; cursor: pointer; }
+.pick input {
+  appearance: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0.0625rem 0 0;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+  background: var(--ground);
+}
+.pick input:checked { border: 0.4375rem solid var(--way); }
+.pick strong { display: block; }
+
+.ready { display: grid; gap: 1rem; }
+
+@media (max-width: 22.5rem) {
+  .bar, .bar nav { gap: 0.75rem; }
+  .rows > li { padding-left: 2.25rem; }
+  .rows h2, .rows h2 + .line, .rows h3, .rows h3 + .line { padding-right: 5.875rem; }
+  .remove summary, .cancel button { padding: 0 0.5rem; }
+}
+
+@media (min-width: 60rem) {
+  .bar { padding: 1.25rem 2.5rem; }
+
+  .post {
+    grid-template-columns: 26rem minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 6rem;
+    margin: auto;
+    padding: 3rem 2.5rem;
+  }
+  .post h1 { grid-column: 2; grid-row: 1; margin-top: -0.14em; }
+  .post .sign { grid-column: 1; grid-row: 1 / 3; gap: 2rem; width: 26rem; }
+  .post .sign > svg { display: block; }
+  .post .words { grid-column: 2; grid-row: 2; margin-top: 0.5rem; }
+  .post .words-aside { align-self: end; }
+
+  .ready .command { font-size: 1.25rem; }
+  .desk { padding: 3rem 2.5rem 5rem; }
+  .desk-split { grid-template-columns: minmax(0, 1fr) 21rem; column-gap: 6rem; }
+  .desk-split > .ready { grid-column: 1 / -1; }
+  .desk-split .jump { display: none; }
+}
+
+.match { display: grid; gap: 0.5rem; }
+@media (max-width: 59.99rem) { .sign-code { display: none; } }
+@media (min-width: 60rem) {
+  .post {
+    position: relative;
+    grid-template-columns: minmax(0, 30rem);
+    grid-template-rows: none;
+    align-content: center;
+    gap: 1.75rem;
+    min-height: 32rem;
+    padding: 3rem 2.5rem 3rem 34.5rem;
+  }
+  .post h1, .post .words { grid-column: 1; grid-row: auto; margin-top: 0; }
+  .post .sign { display: contents; }
+  .post .sign > svg { position: absolute; left: 2.5rem; top: calc(50% - 13rem); width: 26rem; }
+  .post .words-aside { align-self: start; margin-top: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .sign .arrow { transform: none !important; }
+}

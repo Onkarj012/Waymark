@@ -8,6 +8,7 @@
 //
 // Usage:
 //
+//	waymark join    [--force] <invite link>
 //	waymark login   [--read-only] [--force] [address]
 //	waymark create  --title "Title" [--slug s] [--ttl N] <file|->
 //	waymark list    [--limit N] [--json]
@@ -48,6 +49,8 @@ func main() {
 
 	var err error
 	switch os.Args[1] {
+	case "join":
+		err = cmdJoin(os.Args[2:])
 	case "login":
 		err = cmdLogin(os.Args[2:])
 	case "logout":
@@ -97,6 +100,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `waymark — publish HTML pages to Waymark
 
 Setup:
+  join    [--force] 'INVITE LINK'     connect this computer with an invite from the owner
   login   [--device-name NAME] [--read-only] [--no-browser] [--force] [ADDRESS]   connect this computer
   logout                            revoke device token and forget credentials
   status                            verify authentication and show token metadata
@@ -119,6 +123,7 @@ Assets (images, fonts, data, 3D models, media, scripts a page references):
   asset delete <id>                                               delete an asset
 
 Auth:
+  An invite link connects one computer, once, within 24 hours. Without one,
   "waymark login pages.example.com" prints an approval link, opens it in your
   browser when it can, and waits for the owner. Access stays while you use it.
 

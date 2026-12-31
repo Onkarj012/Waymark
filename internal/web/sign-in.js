@@ -1,13 +1,8 @@
-// Runs the passkey prompt and the owner link page. The Go server and the
-// Workers port both serve this exact file at /admin/sign-in.js.
+// Runs the passkey prompt and the pages that owner links and invite links open.
+// The Go server and the Workers port both serve this exact file at
+// /admin/sign-in.js.
 (() => {
   "use strict";
-
-  const alertBox = document.querySelector("[role=alert]");
-  const show = (message) => {
-    alertBox.textContent = message;
-    alertBox.hidden = message === "";
-  };
 
   const toBytes = (text) =>
     Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -76,6 +71,11 @@
 
   for (const form of document.querySelectorAll("form[data-passkey]")) {
     const button = form.querySelector("button");
+    const alertBox = form.querySelector("[role=alert]");
+    const show = (message) => {
+      alertBox.textContent = message;
+      alertBox.hidden = message === "";
+    };
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       show("");
@@ -108,19 +108,25 @@
   window.addEventListener("pageshow", () => { sent = false; });
 
   // The secret sits after "#", which browsers never send. Opening the page
-  // changes nothing: only pressing the button posts the secret.
-  const linkForm = document.querySelector("form[data-owner-link]");
-  if (linkForm) {
-    const button = linkForm.querySelector("button");
+  // changes nothing: only the button on an owner link posts the secret, and an
+  // invite's secret only goes into the command to copy. The pattern keeps a
+  // made-up link from putting its own text into that command.
+  const page = document.querySelector("main[data-link]");
+  if (page) {
+    const incomplete = document.querySelector("main[data-link=incomplete]");
     const readSecret = () => {
       const secret = location.hash.slice(1);
-      linkForm.elements.secret.value = secret;
-      button.disabled = secret === "";
-      return secret;
+      const complete = /^[A-Za-z0-9_-]{43}$/.test(secret);
+      page.hidden = !complete;
+      incomplete.hidden = complete;
+      if (page.dataset.link === "join") {
+        page.querySelector(".command").textContent = complete ? `waymark join '${location.origin}/join#${secret}'` : "";
+      } else {
+        page.querySelector("form").elements.secret.value = complete ? secret : "";
+        page.querySelector("form button").disabled = !complete;
+      }
     };
-    if (!readSecret() && alertBox.hidden) {
-      show("This link is incomplete. Open the whole link, or make a new one.");
-    }
-    window.addEventListener("hashchange", () => { if (readSecret()) show(""); });
+    readSecret();
+    window.addEventListener("hashchange", readSecret);
   }
 })();

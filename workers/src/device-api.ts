@@ -22,6 +22,7 @@ import {
   nowIso,
   pollDeviceAuthorization,
   revokeApiToken,
+  useInvite,
 } from "./store";
 import type { APIToken, Credential, D1Like, DeviceAuthorization } from "./types";
 
@@ -213,6 +214,45 @@ export async function handleDeviceToken(
     default:
       return errJson(500, "could not complete device authorization");
   }
+}
+
+/** Gives the computer that has an invite's secret a device token. Ports
+ * handleJoin() in internal/web/invites.go. */
+export async function handleJoin(
+  db: D1Like,
+  request: Request,
+  adminPasscode: string,
+  tokenTtlDays: number,
+  trustForwardedIp: boolean,
+): Promise<Response> {
+  const { sourceKey } = await requestSource(request, adminPasscode, trustForwardedIp);
+  if (!(await rateLimitAllow(db, `join:${sourceKey}`, 20, 15 * 60, nowIso()))) return errJson(429, "rate_limited");
+  let text: string;
+  try {
+    text = await readBodyText(request);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) return errJson(413, "request body too large");
+    throw err;
+  }
+  const decoded = decodeStrict<{ secret?: unknown }>(text, ["secret"]);
+  if (!decoded.ok) return errJson(400, decoded.message);
+  const secret = typeof decoded.value.secret === "string" ? decoded.value.secret : "";
+  const { id, displayPrefix, raw } = newApiToken();
+  const invite = await useInvite(db, await hashHighEntropy(secret), {
+    id,
+    displayPrefix,
+    tokenHash: await hashHighEntropy(raw),
+    createdAt: nowIso(),
+    expiresAt: new Date(Date.now() + tokenTtlDays * 86_400_000).toISOString(),
+  });
+  if (!invite) return errJson(400, "invalid_invite");
+  return json(200, {
+    access_token: raw,
+    token_type: "Bearer",
+    expires_in: tokenTtlDays * 86400,
+    scope: invite.scopes,
+    device_label: invite.deviceLabel,
+  });
 }
 
 export async function handleSelfRevoke(db: D1Like, credential: Credential): Promise<Response> {

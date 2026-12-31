@@ -24,6 +24,11 @@ type loginServer struct {
 	link        string              // overrides the approval link
 	access      map[string][]string // working tokens and their scopes
 	revokeFails bool
+	control     string            // overrides the control address it reports
+	redirect    map[string]string // paths that answer with a redirect
+	inviteScope string
+	joinError   string
+	secrets     []string // every invite secret sent here
 	labels      []string
 	received    []string // every token sent here
 	revoked     []string
@@ -41,9 +46,30 @@ func newLoginServer(t *testing.T) *loginServer {
 		if token != "" {
 			s.received = append(s.received, token)
 		}
+		if target := s.redirect[r.URL.Path]; target != "" {
+			http.Redirect(w, r, target, http.StatusPermanentRedirect)
+			return
+		}
 		switch r.URL.Path {
 		case "/.well-known/waymark":
-			json.NewEncoder(w).Encode(discoveryResponse{ControlURL: s.URL, ContentURL: s.URL, DeviceAuthorization: true})
+			json.NewEncoder(w).Encode(discoveryResponse{ControlURL: firstNonEmpty(s.control, s.URL), ContentURL: s.URL, DeviceAuthorization: true})
+		case "/api/auth/join":
+			var body map[string]string
+			json.NewDecoder(r.Body).Decode(&body)
+			s.secrets = append(s.secrets, body["secret"])
+			switch s.joinError {
+			case "":
+				json.NewEncoder(w).Encode(map[string]any{"access_token": "invite-token", "token_type": "Bearer", "expires_in": 90 * 86400, "scope": s.inviteScope, "device_label": "Kitchen laptop\x1b[2J"})
+				return
+			case "not found":
+				http.NotFound(w, r)
+				return
+			case "rate_limited":
+				w.WriteHeader(http.StatusTooManyRequests)
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+			}
+			json.NewEncoder(w).Encode(map[string]string{"error": s.joinError})
 		case "/api/auth/device/code":
 			var body struct {
 				Label string `json:"device_label"`

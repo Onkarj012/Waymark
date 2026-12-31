@@ -134,7 +134,7 @@ func TestDeviceApprovalScopeAndRevocation(t *testing.T) {
 	tokensPage := doRequest(t, h, http.MethodGet, "control.localhost", "/admin/tokens", nil, cookie, "")
 	tokensBody, _ := io.ReadAll(tokensPage.Body)
 	tokensPage.Body.Close()
-	if tokensPage.StatusCode != http.StatusOK || bytes.Contains(tokensBody, []byte(issued.AccessToken)) || !bytes.Contains(tokensBody, []byte("waymark_")) {
+	if tokensPage.StatusCode != http.StatusOK || bytes.Contains(tokensBody, []byte(issued.AccessToken)) || !bytes.Contains(tokensBody, []byte("test device &lt;escaped&gt;")) {
 		t.Fatalf("token page status/body = %d, %s", tokensPage.StatusCode, tokensBody)
 	}
 
@@ -271,11 +271,11 @@ func TestAdminFormsRequireOriginAndCSRF(t *testing.T) {
 }
 
 func TestRenderAdminBuffersTemplateBeforeWriting(t *testing.T) {
-	tmpl := template.Must(template.New("failing").Funcs(template.FuncMap{
+	tmpl := template.Must(template.New("page").Funcs(template.FuncMap{
 		"fail": func() (string, error) { return "", errors.New("render failed") },
 	}).Parse(`partial output{{fail}}`))
 	recorder := httptest.NewRecorder()
-	(&Server{}).renderAdmin(recorder, tmpl, adminView{})
+	renderPage(recorder, http.StatusOK, tmpl, "page", adminView{})
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("render failure status = %d, want 500", recorder.Code)
 	}
@@ -326,7 +326,7 @@ func TestWrongAdminPasscodeRendersStyledRetryWithActivationContext(t *testing.T)
 	if retry.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong passcode status = %d, want 401", retry.StatusCode)
 	}
-	if retry.Header.Get("Content-Type") != "text/html; charset=utf-8" || !bytes.Contains(retryBody, []byte("Owner sign in")) || !bytes.Contains(retryBody, []byte("Incorrect admin passcode. Try again.")) {
+	if retry.Header.Get("Content-Type") != "text/html; charset=utf-8" || !bytes.Contains(retryBody, []byte("Sign in to Waymark")) || !bytes.Contains(retryBody, []byte("Incorrect admin passcode. Try again.")) {
 		t.Fatalf("wrong passcode response was not styled: %s", retryBody)
 	}
 	if !bytes.Contains(retryBody, []byte(`name="next" value="/activate?code=ABCD-EFGH"`)) {

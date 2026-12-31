@@ -97,6 +97,16 @@ export interface APIToken {
   revokedAt: string | null;
 }
 
+/** Lets one computer connect without the owner approving it there. Only a hash
+ * of its secret is stored. Using or cancelling an invite deletes it. */
+export interface Invite {
+  id: string;
+  deviceLabel: string;
+  scopes: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface AdminSession {
   id: string;
   sessionHash: string;

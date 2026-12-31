@@ -69,7 +69,7 @@ func TestSignInTablesMatchTheWorkersMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { workers.Close() })
-	for _, name := range []string{"0001_init.sql", "0003_passkeys.sql"} {
+	for _, name := range []string{"0001_init.sql", "0003_passkeys.sql", "0004_invites.sql"} {
 		migration, err := os.ReadFile("../../workers/migrations/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -94,10 +94,29 @@ func TestSignInTablesMatchTheWorkersMigrations(t *testing.T) {
 		}
 		return out
 	}
-	for _, table := range []string{"passkeys", "passkey_challenges", "owner_links", "rate_limits"} {
+	indexes := func(db *sql.DB, table string) []string {
+		rows, err := db.Query(`SELECT i.name || ' ' || i."unique" || ' ' || group_concat(c.name) FROM pragma_index_list(?) i, pragma_index_info(i.name) c GROUP BY i.name ORDER BY i.name`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var index string
+			if err := rows.Scan(&index); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, index)
+		}
+		return out
+	}
+	for _, table := range []string{"passkeys", "passkey_challenges", "owner_links", "invites", "rate_limits"} {
 		ours, theirs := schema(st.db, table), schema(workers, table)
 		if len(ours) == 0 || !reflect.DeepEqual(ours, theirs) {
 			t.Errorf("%s: Go %v, Workers %v", table, ours, theirs)
+		}
+		if ours, theirs := indexes(st.db, table), indexes(workers, table); len(ours) == 0 || !reflect.DeepEqual(ours, theirs) {
+			t.Errorf("%s indexes: Go %v, Workers %v", table, ours, theirs)
 		}
 	}
 }

@@ -11,29 +11,25 @@ import {
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import {
-  OWNER_LINK_COMMAND,
-  SCRIPT_NOTE,
-  alertContent,
+  TOO_MANY,
   anonymousSession,
   controlSecurityHeaders,
-  csrfToken,
   currentAdminSession,
   htmlResponse,
   loginPage,
   newSignIn,
-  pageShell,
+  pageSession,
   postSession,
   sanitizeNext,
-  signOutForm,
+  tooManyPage,
   type AdminCtx,
   type SessionLookup,
 } from "./admin";
 import { requestSource } from "./auth";
 import { base64UrlDecode, base64UrlEncode, hashHighEntropy, randomBase64Url } from "./crypto";
-import { formatAdminDate } from "./dates";
 import { errJson, json } from "./http";
+import { ownerLinkPageHtml, ownerLinkUsedPageHtml, passkeysPageHtml } from "./owner-pages";
 import { rateLimitAllow } from "./ratelimit";
-import { escapeHtml } from "./render";
 import {
   addPasskey,
   listPasskeys,
@@ -55,8 +51,6 @@ const ALGORITHMS = [-7, -257];
 // A fixed handle makes a password manager replace a lost server-side passkey
 // instead of keeping two for one address.
 const OWNER_HANDLE = new TextEncoder().encode("waymark-owner");
-
-const TOO_MANY = "Too many attempts. Wait 15 minutes, then try again.";
 
 function later(now: string, ms: number): string {
   return new Date(Date.parse(now) + ms).toISOString();
@@ -166,45 +160,9 @@ async function verifyPasskeyLogin(
 
 // --- manage passkeys ------------------------------------------------------------
 
-function passkeysContent(ctx: AdminCtx, passkeys: Passkey[], csrf: string, error: string): string {
-  const working = passkeys.filter((p) => p.rpId === ctx.rpId).length;
-  const items = passkeys.map((p) => {
-    const works = p.rpId === ctx.rpId;
-    const removable = working > 1 || (working === 1 && !works);
-    const label = escapeHtml(p.label);
-    return (
-      `<article><p><strong>${label}</strong></p>` +
-      `<p class="muted">Added ${formatAdminDate(p.createdAt)}<br>` +
-      (p.lastUsedAt ? `Last used ${formatAdminDate(p.lastUsedAt)}` : `Not used yet`) +
-      (works ? "" : `<br>Made for ${escapeHtml(p.rpId)}. It doesn't work on this address.`) +
-      `</p>` +
-      (removable
-        ? `<form method="post" action="/admin/passkeys/${escapeHtml(p.id)}/remove">` +
-          `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">` +
-          `<button class="danger" type="submit" aria-label="Remove ${label}">Remove</button></form>`
-        : works
-          ? `<p class="muted">To remove this passkey, add another one first.</p>`
-          : "") +
-      `</article>`
-    );
-  });
-  return (
-    `<section><h1>Passkeys</h1>${alertContent(error)}` +
-    (items.join("") ||
-      `<p>You have no passkeys yet. Add one to sign in with your fingerprint, face, or device PIN. After that, the admin passcode no longer signs you in.</p>`) +
-    `</section><section><h2>Add a passkey</h2>` +
-    `<form method="post" action="/admin/passkeys" data-passkey="create" data-options="/admin/passkeys/options">` +
-    `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}"><input type="hidden" name="credential">` +
-    `<label for="label">Name</label>` +
-    `<input id="label" name="label" placeholder="My laptop" required maxlength="60" autocomplete="off">` +
-    `<div class="actions"><button type="submit">Add passkey</button></div></form>${SCRIPT_NOTE}</section>` +
-    `<p><a href="/admin/tokens">Device tokens</a></p>${signOutForm(csrf)}`
-  );
-}
-
 async function passkeysPage(ctx: AdminCtx, status: number, raw: string, error = ""): Promise<Response> {
-  const content = passkeysContent(ctx, await listPasskeys(ctx.db), await csrfToken(ctx, raw), error);
-  return htmlResponse(status, pageShell("Passkeys", content), controlSecurityHeaders());
+  const [session, passkeys] = [await pageSession(ctx, raw, true), await listPasskeys(ctx.db)];
+  return htmlResponse(status, passkeysPageHtml(session, passkeys, ctx.rpId, nowIso(), error));
 }
 
 export async function handlePasskeys(ctx: AdminCtx, request: Request): Promise<Response> {
@@ -285,43 +243,23 @@ export async function handlePasskeyRemove(ctx: AdminCtx, request: Request, id: s
 
 // --- owner links ----------------------------------------------------------------
 
-async function ownerLinkPage(
-  ctx: AdminCtx,
-  status: number,
-  raw: string,
-  error = "",
-  setCookie?: string,
-): Promise<Response> {
-  const content =
-    `<section><h1>Sign in with an owner link</h1>${alertContent(error)}` +
-    `<p>This signs in this browser as the owner for 30 days. The link then stops working.</p>` +
-    `<form method="post" action="/admin/owner-link" data-owner-link>` +
-    `<input type="hidden" name="csrf" value="${escapeHtml(await csrfToken(ctx, raw))}"><input type="hidden" name="secret">` +
-    `<div class="actions"><button type="submit" disabled>Sign in as owner</button></div></form>` +
-    `<noscript><p>Owner links need JavaScript. Turn it on for this page.</p></noscript></section>` +
-    `<section><h2>Need a new link?</h2>${OWNER_LINK_COMMAND}</section>`;
-  const headers = controlSecurityHeaders();
-  if (setCookie) headers["Set-Cookie"] = setCookie;
-  return htmlResponse(status, pageShell("Owner link", content), headers);
-}
-
 export async function handleOwnerLink(ctx: AdminCtx, request: Request): Promise<Response> {
   const started = await anonymousSession(ctx, request, nowIso());
   if (started instanceof Response) return started;
-  return ownerLinkPage(ctx, 200, started.raw, "", started.setCookie);
+  const html = ownerLinkPageHtml(await pageSession(ctx, started.raw, false));
+  return htmlResponse(200, html, started.setCookie ? { "Set-Cookie": started.setCookie } : {});
 }
 
 export async function handleOwnerLinkPost(ctx: AdminCtx, request: Request): Promise<Response> {
   const checked = await postSession(ctx, request);
   if (checked instanceof Response) return checked;
   const { session, raw, form, now } = checked;
-  if (!(await allow(ctx, request, "owner-link", 10, now))) {
-    return ownerLinkPage(ctx, 429, raw, "Too many attempts. Wait 15 minutes, then make a new link.");
-  }
+  if (!(await allow(ctx, request, "owner-link", 10, now))) return tooManyPage(ctx, request);
   const hash = await hashHighEntropy(form.get("secret") ?? "");
   const { signIn, setCookie } = await newSignIn(ctx, session);
   if (!(await useOwnerLink(ctx.db, hash, signIn))) {
-    return ownerLinkPage(ctx, 401, raw, "This link was already used or has expired. Make a new one.");
+    const hasPasskeys = (await listPasskeys(ctx.db)).length > 0;
+    return htmlResponse(401, ownerLinkUsedPageHtml(await pageSession(ctx, raw, false), hasPasskeys));
   }
   return redirect("/admin/passkeys", setCookie);
 }

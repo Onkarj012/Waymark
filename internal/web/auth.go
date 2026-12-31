@@ -359,8 +359,12 @@ func (s *Server) allow(w http.ResponseWriter, r *http.Request, bucket string, li
 	sourceKey, _ := s.requestSource(r)
 	allowed, err := s.store.AllowRequest(bucket+":"+sourceKey, limit, window, s.now())
 	if err != nil {
-		log.Printf("rate limit %s: %v", bucket, err)
-		s.writeErr(w, http.StatusInternalServerError, "could not check the request limit")
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasSuffix(r.URL.Path, "/options") { // read by a program
+			log.Printf("rate limit %s: %v", bucket, err)
+			s.writeErr(w, http.StatusInternalServerError, "could not check the request limit")
+		} else {
+			s.broken(w, r, "check the request limit", err)
+		}
 		return false
 	}
 	if !allowed {

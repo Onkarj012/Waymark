@@ -269,9 +269,10 @@ func (s *Store) RevokeAPIToken(id string, now time.Time) error {
 	return nil
 }
 
+// ListAPITokens returns every token, the most recently used first.
 func (s *Store) ListAPITokens() ([]APIToken, error) {
 	rows, err := s.db.Query(`SELECT id, token_hash, display_prefix, device_label, scopes, created_at, expires_at, last_used_at, revoked_at
-		FROM api_tokens ORDER BY created_at DESC`)
+		FROM api_tokens ORDER BY coalesce(last_used_at, created_at) DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("list api tokens: %w", err)
 	}
