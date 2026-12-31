@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs, stripVTControlCharacters } from "node:util";
 import { checkHost, checkMatching, isWorkersDev, newHosts, planFiles, readExisting, writeFiles } from "./configure.mjs";
-import { createOwnerLink, hasScreen, openBrowser, wranglerPath } from "./owner-link.mjs";
+import { createOwnerLink, hasScreen, openBrowser, wranglerCommand, wranglerPath } from "./owner-link.mjs";
 
 const workersDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const configPath = (role) => join(workersDir, `wrangler.${role}.toml`);
@@ -23,7 +23,6 @@ const template = join(workersDir, "wrangler.control.example.toml");
 const roles = ["control", "content"];
 const databaseName = "waymark";
 const keyName = "WAYMARK_ADMIN_PASSCODE";
-const guide = "docs/self-hosting/cloudflare-workers.md";
 const usage = `Usage: npm run setup -- [options]
 
 Creates a Waymark instance on Cloudflare, or continues one that is unfinished.
@@ -73,6 +72,9 @@ function again(change = {}) {
   return ["npm run setup", ...flags.length > 0 ? ["--", ...flags] : []].join(" ");
 }
 
+/** The same, but showing the new plan and asking about it again. */
+const freshStart = () => again({ yes: undefined, "use-existing": undefined });
+
 function run(command, args, { input, inherit = false, env = {}, shell = false } = {}) {
   if (stopping) throw new Stopped();
   return new Promise((done, fail) => {
@@ -100,10 +102,10 @@ function run(command, args, { input, inherit = false, env = {}, shell = false } 
   });
 }
 
-// WRANGLER_LOG_SANITIZE keeps request bodies, and so the signing key, out of
-// Wrangler's log files even if the owner has turned that off.
-const wrangler = (args, { env, ...options } = {}) =>
-  run(process.execPath, [wranglerPath(), ...args], { ...options, env: { ...env, WRANGLER_LOG_SANITIZE: "true" } });
+function wrangler(args, { env, ...options } = {}) {
+  const command = wranglerCommand(args, env);
+  return run(process.execPath, command.args, { ...options, env: command.env });
+}
 
 function failure(what, text) {
   return new SetupError(text ? `Could not ${what}.\n\n${text}` : `Could not ${what}.`, again());
@@ -161,7 +163,7 @@ async function signIn() {
       throw new SetupError("This computer isn't signed in to Cloudflare. The owner signs in, in a browser.", "npx wrangler login");
     }
     say("Sign in to Cloudflare in the browser window that opens.");
-    await wrangler(["login"], { inherit: true });
+    await wrangler(["login", "-c", template], { inherit: true });
   }
 }
 
@@ -191,7 +193,8 @@ async function readConfigs() {
   const configs = {};
   for (const role of roles) {
     try {
-      configs[role] = readExisting(await readFile(configPath(role), "utf8"), configPath(role));
+      const text = await readFile(configPath(role), "utf8");
+      configs[role] = { ...readExisting(text, configPath(role)), text };
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
@@ -205,20 +208,26 @@ async function listDatabases() {
   return parseJson(what, await must(what, ["d1", "list", "--json", "-c", template]));
 }
 
+/** Whether a Worker exists, and has a signing key. */
+async function findWorker(name) {
+  const what = `check for a Worker named ${name}`;
+  const secrets = await wrangler(["secret", "list", "--name", name, "-c", template]);
+  if (secrets.ok) return { name, exists: true, hasKey: parseJson(what, secrets).some((secret) => secret.name === keyName) };
+  if (secrets.text.includes(`Worker "${name}" not found`)) return { name, exists: false, hasKey: false };
+  throw failure(what, secrets.text);
+}
+
 /** What a Worker is, judged by what its live version is connected to. */
 async function inspectWorker(name) {
   const what = `check for a Worker named ${name}`;
   const target = ["--name", name, "-c", template];
-  const secrets = await wrangler(["secret", "list", ...target]);
-  if (!secrets.ok) {
-    if (secrets.text.includes(`Worker "${name}" not found`)) return { name, exists: false };
-    throw failure(what, secrets.text);
-  }
-  const hasKey = parseJson(what, secrets).some((secret) => secret.name === keyName);
+  const found = await findWorker(name);
+  if (!found.exists) return found;
   const status = await wrangler(["deployments", "status", "--json", ...target]);
   let bindings = [];
+  let version;
   if (status.ok) {
-    const { version_id: version } = parseJson(what, status).versions[0];
+    version = parseJson(what, status).versions[0].version_id;
     bindings = parseJson(what, await must(what, ["versions", "view", version, "--json", ...target])).resources.bindings;
   } else if (!status.text.includes("has no deployments")) {
     throw failure(what, status.text);
@@ -226,27 +235,26 @@ async function inspectWorker(name) {
   const text = (key) => bindings.find((binding) => binding.type === "plain_text" && binding.name === key)?.text;
   const database = bindings.find((binding) => binding.type === "d1" && binding.name === "DB");
   return {
-    name,
-    exists: true,
-    hasKey,
+    ...found,
+    version,
     databaseId: database?.id ?? database?.database_id,
     publicUrl: text("PUBLIC_BASE_URL"),
     controlUrl: text("CONTROL_BASE_URL"),
     // Storing the key creates an empty Worker, which stays if the deploy fails.
-    onlyKey: hasKey && bindings.every((binding) => binding.name === keyName),
+    onlyKey: found.hasKey && bindings.every((binding) => binding.name === keyName),
   };
 }
 
-async function query(sql) {
+async function query(sql, role) {
   const what = "read the database";
-  const args = ["d1", "execute", "DB", "--remote", "--yes", "--json", "-c", configPath("control"), "--command", sql];
+  const args = ["d1", "execute", "DB", "--remote", "--yes", "--json", "-c", configPath(role), "--command", sql];
   return parseJson(what, await must(what, args))[0].results;
 }
 
-async function countRows() {
-  const tables = new Set((await query("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name));
+async function countRows(role) {
+  const tables = new Set((await query("SELECT name FROM sqlite_master WHERE type = 'table'", role)).map((row) => row.name));
   const count = (table) => (tables.has(table) ? `(SELECT COUNT(*) FROM ${table})` : "0");
-  const [rows] = await query(`SELECT ${count("d1_migrations")} AS migrations, ${count("api_tokens")} AS computers, ${count("passkeys")} AS passkeys`);
+  const [rows] = await query(`SELECT ${count("d1_migrations")} AS migrations, ${count("api_tokens")} AS computers, ${count("passkeys")} AS passkeys`, role);
   return rows;
 }
 
@@ -305,15 +313,24 @@ async function chooseHosts(configs, account) {
   return newHosts(values);
 }
 
-/** Works out what is missing, and which existing things need the owner's yes. */
-async function makePlan(account) {
+/** Everything the plan is based on, read fresh. Two equal looks mean one plan. */
+async function look() {
   const configs = await readConfigs();
   const config = configs.control ?? configs.content;
   const names = Object.fromEntries(roles.map((role) => [role, configs[role]?.name ?? `waymark-${role}`]));
   const databases = await listDatabases();
   const [control, content] = await Promise.all(roles.map((role) => inspectWorker(names[role])));
+  const found = databases.find((entry) => (config ? entry.uuid === config.databaseId : entry.name === databaseName));
+  const database = found && { uuid: found.uuid, name: found.name, created_at: found.created_at };
+  const rows = database && config ? await countRows(configs.control ? "control" : "content") : { migrations: 0, computers: 0, passkeys: 0 };
+  return { configs, names, database, control, content, rows };
+}
 
-  const database = databases.find((entry) => (config ? entry.uuid === config.databaseId : entry.name === databaseName));
+/** Works out what is missing, and which existing things need the owner's yes. */
+async function makePlan(account) {
+  const state = await look();
+  const { configs, names, database, control, content, rows } = state;
+  const config = configs.control ?? configs.content;
   const live = [content, control].find((worker) => worker.publicUrl && (!config || worker.databaseId !== config.databaseId));
   if (live) {
     throw new SetupError(
@@ -330,13 +347,17 @@ async function makePlan(account) {
   // Ours, but deployed before its config got the addresses it has now.
   const moved = (worker) => ours(worker) &&
     (worker.publicUrl !== `https://${hosts.pagesHost}` || worker.controlUrl !== `https://${hosts.controlHost}`);
-  const rows = config && configs.control ? await countRows() : { migrations: 0, computers: 0, passkeys: 0 };
   const files = (await readdir(join(workersDir, "migrations"))).filter((name) => name.endsWith(".sql"));
   const updated = rows.migrations >= files.length;
+  // Before anyone uses the instance, a rerun deploys both Workers again. A failed
+  // deploy can leave live code without its schedule or address, and nothing
+  // Wrangler shows would tell.
+  const inUse = rows.computers + rows.passkeys > 0;
+  const needsDeploy = (worker) => !inUse || !ours(worker) || moved(worker);
   const plan = {
-    hosts, names, config, database,
+    state, hosts, names, config, database,
     missingConfigs: roles.filter((role) => !configs[role]),
-    migrate: !updated, key: !control.hasKey, control: !ours(control) || moved(control), content: !ours(content) || moved(content),
+    migrate: !updated, key: !control.hasKey, control: needsDeploy(control), content: needsDeploy(content),
   };
 
   if (database) result.exists.push(`database ${database.name} (${database.uuid})`);
@@ -344,19 +365,16 @@ async function makePlan(account) {
   for (const worker of [control, content]) if (worker.exists) result.exists.push(`Worker ${worker.name}`);
   if (control.hasKey) result.exists.push("the signing key");
 
-  if ((moved(control) || moved(content)) && rows.computers + rows.passkeys > 0) {
+  if ((moved(control) || moved(content)) && inUse) {
     throw new SetupError("This instance is already set up, but its configs have addresses that aren't deployed yet. Setup changed nothing. docs/domains.md explains moving an instance.", "npm run deploy:control && npm run deploy:content");
   }
   if (config && plan.missingConfigs.length + plan.key + plan.control + plan.content === 0) {
     const problem = await addressProblem(hosts);
-    if (rows.computers + rows.passkeys > 0) {
-      if (problem) {
-        throw new SetupError(`This instance is already set up, but ${problem} Setup changed nothing. See docs/troubleshooting.md. If you need to deploy again, run npm run deploy:control and npm run deploy:content.`, "waymark doctor");
-      }
-      plan.done = updated ? "" : " This folder has database updates that it doesn't have yet. To upgrade it, follow docs/operations.md#upgrade.";
-      return plan;
+    if (problem) {
+      throw new SetupError(`This instance is already set up, but ${problem} Setup changed nothing. See docs/troubleshooting.md. If you need to deploy again, run npm run deploy:control and npm run deploy:content.`, "waymark doctor");
     }
-    plan.control = plan.content = !updated || problem !== undefined;
+    plan.done = updated ? "" : " This folder has database updates that it doesn't have yet. To upgrade it, follow docs/operations.md#upgrade.";
+    return plan;
   }
 
   const steps = result.plan;
@@ -415,13 +433,33 @@ async function getPermission(plan) {
   if (!agreed) throw new SetupError("Nothing was changed.", again());
 }
 
+/** Stops if a config no longer describes the instance this run is about. */
+async function checkConfigs({ names, database, hosts }) {
+  const configs = await readConfigs().catch(() => ({})); // Unreadable counts as changed.
+  for (const role of roles) {
+    const { name, accountId = result.account.id, databaseId, pagesHost, controlHost } = configs[role] ?? {};
+    if (name !== names[role] || accountId !== result.account.id || databaseId !== database.uuid ||
+      pagesHost !== hosts.pagesHost || controlHost !== hosts.controlHost) {
+      throw new SetupError(`The configs in ${workersDir} changed while setup ran, and at least one now describes another account, database, Worker or address. Setup stopped before using them. Check both files, then run setup again.`, freshStart());
+    }
+  }
+}
+
 async function deploy(role, plan) {
+  await checkConfigs(plan);
   const name = plan.names[role];
   const directory = await mkdtemp(join(tmpdir(), "waymark-setup-"));
   try {
     const report = join(directory, "deploy.ndjson");
     say(`Deploying ${name}...`);
-    await must(`deploy ${name}`, ["deploy", "-c", configPath(role)], { inherit: plan.wranglerAsks, env: { WRANGLER_OUTPUT_FILE_PATH: report } });
+    await must(`deploy ${name}`, ["deploy", "-c", configPath(role)], {
+      inherit: plan.wranglerAsks,
+      env: {
+        WRANGLER_OUTPUT_FILE_PATH: report,
+        WRANGLER_CI_OVERRIDE_NAME: name, // It would replace the name in the config.
+        ...plan.wranglerAsks && { CI: "false" }, // Any CI setting makes Wrangler answer its own question.
+      },
+    });
     const targets = (await readFile(report, "utf8").catch(() => "")).split("\n").filter(Boolean)
       .flatMap((line) => JSON.parse(line).targets ?? []);
     const host = role === "control" ? plan.hosts.controlHost : plan.hosts.pagesHost;
@@ -459,11 +497,19 @@ async function build(plan) {
     for (const role of plan.missingConfigs) result.exists.push(configPath(role));
   }
   if (plan.migrate) {
+    await checkConfigs(plan);
     say("Creating the tables...");
     await must("create the tables", ["d1", "migrations", "apply", "DB", "--remote", "-c", configPath("control")]);
   }
   if (plan.key) {
+    await checkConfigs(plan);
     say("Storing a new signing key...");
+    // Wrangler can't store a key only if there is none. One that appears in the
+    // second or two between this look and the write would still be replaced.
+    const now = await findWorker(plan.names.control);
+    if (now.hasKey || now.exists !== plan.state.control.exists) {
+      throw new SetupError(`The Worker ${now.name} or its signing key appeared or went away while setup ran. Setup didn't store a key.`, freshStart());
+    }
     const key = randomBytes(48).toString("base64");
     const outcome = await wrangler(["secret", "put", keyName, "-c", configPath("control")], { input: key });
     if (!outcome.ok) throw failure("store the signing key", outcome.text.replaceAll(key, "[hidden]"));
@@ -500,7 +546,8 @@ async function connect(login) {
 
 async function finish(plan) {
   const login = ["login", plan.hosts.pagesHost];
-  const { passkeys } = await countRows();
+  await checkConfigs(plan);
+  const { passkeys } = await countRows("control");
   result.owner_steps = [...passkeys === 0 ? ["npm run owner-link"] : [], `waymark ${login.join(" ")}`];
   result.message = "Waymark is running.";
   say(`\nWaymark is running.\n  Pages:   ${result.pages_url}\n  Control: ${result.control_url}\n`);
@@ -579,6 +626,9 @@ async function main() {
     return say(result.message);
   }
   await getPermission(plan);
+  if (JSON.stringify(await look()) !== JSON.stringify(plan.state)) {
+    throw new SetupError("The account or the configs changed while setup waited. Setup changed nothing. Run it again to see the new plan.", freshStart());
+  }
   if (result.plan.length > 0) await build(plan);
   await waitForAddresses(plan.hosts);
   await finish(plan);

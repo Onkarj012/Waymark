@@ -51,8 +51,15 @@ safe. Git ignores them, because they describe your account.
 
 ## If it stops
 
-Run the command it prints. Setup looks at what is already there and does only
-what is missing. It never replaces a config file or a signing key.
+Run the command it prints. Setup looks at what is already there and does what is
+missing. Until you add a passkey or connect a computer, it also deploys both
+Workers again, because a failed deploy can look finished. It never replaces a
+config file or a signing key.
+
+If the account or the configs change while setup waits for your answer, it stops
+and changes nothing. Don't run setup twice at the same time. It checks for a
+signing key right before it stores one, but a key that appears in the second or
+two after that check would be replaced.
 
 If your account already has a database or Worker with the same name, setup
 names it and waits for you to type `yes`. If the account already runs Waymark,
@@ -109,6 +116,12 @@ With your own hostnames and no terminal, setup also needs `--use-existing`.
 Cloudflare then replaces any DNS record or Worker already on those names without
 asking, so check first that both are unused. In a terminal, Cloudflare's tool
 asks you.
+
+Setup works on the Workers named in the configs, even if `CLOUDFLARE_ENV` or
+`WRANGLER_CI_OVERRIDE_NAME` is set. It stops if one of these sends Wrangler to
+another Cloudflare API: `CLOUDFLARE_API_BASE_URL`, `CF_API_BASE_URL`,
+`WRANGLER_API_ENVIRONMENT` or `CLOUDFLARE_COMPLIANCE_REGION`. It checks the
+environment, and the `.env` files in `workers/`. `npm run owner-link` does the same.
 
 ## Set it up by hand
 

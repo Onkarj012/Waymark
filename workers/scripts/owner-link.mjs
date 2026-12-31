@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -39,18 +39,59 @@ export function wranglerPath() {
   return resolve(dirname(manifest), JSON.parse(readFileSync(manifest, "utf8")).bin.wrangler);
 }
 
+// Settings that send Wrangler's calls to another Cloudflare API, each with the
+// value that changes nothing.
+const redirects = {
+  CLOUDFLARE_API_BASE_URL: undefined,
+  CF_API_BASE_URL: undefined,
+  WRANGLER_API_ENVIRONMENT: "production",
+  CLOUDFLARE_COMPLIANCE_REGION: "public",
+};
+
+function checkRedirects() {
+  const refuse = (name, where) => {
+    throw new Error(`${name} is set in ${where}. It sends Wrangler to another Cloudflare API, which Waymark's setup doesn't support. Remove it, then run this again.`);
+  };
+  for (const [name, harmless] of Object.entries(redirects)) {
+    if (process.env[name] !== undefined && process.env[name] !== harmless) refuse(name, "the environment");
+  }
+  // Wrangler also reads these. The last two are what --env= adds.
+  for (const file of [".env", ".env.local", ".env.", ".env..local"]) {
+    let text;
+    try {
+      text = readFileSync(join(workersDir, file), "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    for (const [name, harmless] of Object.entries(redirects)) {
+      for (const [, value] of text.matchAll(new RegExp(`^\\s*(?:export\\s+)?${name}\\s*[=:](.*)$`, "gim"))) {
+        if (value.trim().replace(/^(["'`])(.*)\1$/, "$2") !== harmless) refuse(name, join(workersDir, file));
+      }
+    }
+  }
+}
+
+/** One Wrangler command, aimed at the instance in the config. Wrangler reads
+ * settings from the environment and from .env files, and an empty variable
+ * doesn't hide one in a file. --env= picks the top-level environment whatever
+ * CLOUDFLARE_ENV says. */
+export function wranglerCommand(args, env = {}) {
+  checkRedirects();
+  // WRANGLER_LOG_SANITIZE keeps request bodies, and so the signing key, out of
+  // Wrangler's log files even if the owner has turned that off.
+  return { args: [wranglerPath(), ...args, "--env="], cwd: workersDir, env: { ...process.env, WRANGLER_LOG_SANITIZE: "true", ...env } };
+}
+
 function saveHash(hash, configPath, values) {
   // D1's own clock sets the times, so a wrong clock here can't stretch the link.
   const time = "%Y-%m-%dT%H:%M:%fZ";
   const sql =
     `INSERT INTO owner_links (secret_hash, created_at, expires_at) ` +
     `VALUES ('${hash}', strftime('${time}', 'now'), strftime('${time}', 'now', '+10 minutes'))`;
-  const target = values.local ? ["--local", ...(values["persist-to"] ? ["--persist-to", values["persist-to"]] : [])] : ["--remote"];
-  const result = spawnSync(
-    process.execPath,
-    [wranglerPath(), "d1", "execute", "DB", ...target, "--yes", "-c", configPath, "--command", sql],
-    { encoding: "utf8", stdio: ["inherit", "pipe", "pipe"] },
-  );
+  const target = values.local ? ["--local", ...(values["persist-to"] ? ["--persist-to", resolve(values["persist-to"])] : [])] : ["--remote"];
+  const { args, ...options } = wranglerCommand(["d1", "execute", "DB", ...target, "--yes", "-c", configPath, "--command", sql]);
+  const result = spawnSync(process.execPath, args, { ...options, encoding: "utf8", stdio: ["inherit", "pipe", "pipe"] });
   if (result.status === 0) return;
   const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
   if (output.includes("no such table")) {

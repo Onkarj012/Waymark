@@ -22,14 +22,15 @@ const setUp = ["--subdomain", "acme", "--yes"];
 
 interface Database { uuid: string; name: string; created_at?: string; migrations: number; passkeys: number; computers: number; links: string[] }
 interface Binding { type: string; name: string; text?: string; id?: string }
-interface Worker { secrets: string[]; bindings: Binding[] }
+interface Worker { secrets: string[]; bindings: Binding[]; crons?: string[] }
 interface Home { subdomain: string; databases: Database[]; workers: Record<string, Worker> }
 interface Cloud {
   loggedIn: boolean; accounts: { id: string; name: string }[]; nextId: string; in: Record<string, Home>;
   fail?: string; failAfter?: boolean; hang?: string; blockConfig?: string; offline?: boolean; leaky?: boolean;
+  cronFails?: boolean; meanwhile?: { step: string; worker?: Worker; account?: string };
 }
-interface Call { step: string; args: string[]; account?: string }
-interface Options { terminal?: boolean; answers?: [prompt: string, answer: string][]; signal?: NodeJS.Signals; env?: Record<string, string> }
+interface Call { step: string; args: string[]; account?: string; ci?: string }
+interface Options { terminal?: boolean; answers?: [prompt: string, answer: string, before?: () => unknown][]; signal?: NodeJS.Signals; env?: Record<string, string> }
 
 const temporaryDirectories: string[] = [];
 // The tests run side by side, so the folders go at the end.
@@ -129,13 +130,14 @@ class Instance {
     let stdout = "";
     let stderr = "";
     let seen = 0;
-    child.stdout.on("data", (data) => {
+    child.stdout.on("data", async (data) => {
       stdout += data;
       const next = waiting[0];
       const at = next ? stdout.indexOf(next[0], seen) : -1;
       if (next && at >= 0) {
         seen = at + next[0].length;
         waiting.shift();
+        await next[2]?.();
         child.stdin.write(next[1] === "^D" ? "" : `${next[1]}\n`);
         if (next[1] === "^D") child.stdin.end();
       }
@@ -283,18 +285,36 @@ describe.concurrent("running again after a failure", () => {
     expect(instance.steps.filter((entry) => entry === "d1 create")).toHaveLength(step === "d1 create" ? 2 : 1);
   });
 
-  it("writes only the missing config when one of them was not written", async () => {
+  it("deploys again when the hourly cleanup was not registered", async () => {
+    const instance = new Instance();
+    expect((await instance.setup(setUp)).status).toBe(0);
+    expect(instance.home.workers["waymark-control"]!.crons).toHaveLength(1);
+    // The code is live and healthy, and only the schedule is missing.
+    instance.change((_, home) => { home.workers["waymark-control"]!.crons = []; });
+    instance.forgetCalls();
+    expect((await instance.setup(["--yes"])).status).toBe(0);
+    expect(instance.changes).toEqual(["deploy waymark-control", "deploy waymark-content"]);
+    expect(instance.home.workers["waymark-control"]!.crons).toHaveLength(1);
+
+    const failed = new Instance();
+    failed.change((cloud) => { cloud.cronFails = true; });
+    expect((await failed.setup(setUp)).status).toBe(1);
+    failed.change((cloud) => { delete cloud.cronFails; });
+    expect((await failed.setup(setUp)).status).toBe(0);
+    expect(failed.home.workers["waymark-control"]!.crons).toHaveLength(1);
+  });
+
+  it.each([["content", "control"], ["control", "content"]])("writes only the missing %s config", async (lost, kept) => {
     const instance = await finished();
-    const before = `${instance.config("control")}# mine\n`;
-    writeFileSync(join(instance.workers, "wrangler.control.toml"), before);
-    const missing = instance.config("content");
-    rmSync(join(instance.workers, "wrangler.content.toml"));
-    instance.change((_, home) => { delete home.workers["waymark-content"]; });
+    const before = `${instance.config(kept)}# mine\n`;
+    writeFileSync(join(instance.workers, `wrangler.${kept}.toml`), before);
+    const missing = instance.config(lost);
+    rmSync(join(instance.workers, `wrangler.${lost}.toml`));
     const result = await instance.setup(["--yes"]);
     expect(result.status, result.output).toBe(0);
-    expect(instance.config("control")).toBe(before);
-    expect(instance.config("content")).toBe(missing);
-    expect(instance.changes).toEqual(["deploy waymark-content"]);
+    expect(instance.config(kept)).toBe(before);
+    expect(instance.config(lost)).toBe(missing);
+    expect(instance.changes).toEqual([]); // The instance is in use, so its Workers stay.
   });
 
   it("asks before using a database whose config was never written", async () => {
@@ -451,6 +471,116 @@ describe.concurrent("things that already exist", () => {
     expect(status).toBe(1);
     expect(json.error).toContain(databaseId);
     expect(instance.changes).toEqual([]);
+  });
+});
+
+describe.concurrent("settings that point Wrangler elsewhere", () => {
+  const app: Worker = { secrets: [], bindings: [{ type: "plain_text", name: "MINE", text: "yes" }] };
+  // Both places Wrangler reads settings from.
+  const places: [string, (instance: Instance, name: string, value: string) => Record<string, string>][] = [
+    ["the environment", (_, name, value) => ({ [name]: value })],
+    [".env", (instance, name, value) => { writeFileSync(join(instance.workers, ".env"), `export ${name}="${value}"\n`); return {}; }],
+  ];
+
+  it.each(places)("deploys to the Worker it inspected, with WRANGLER_CI_OVERRIDE_NAME in %s", async (_, set) => {
+    const instance = new Instance();
+    instance.change((__, home) => { home.workers["existing-app"] = app; });
+    const result = await instance.setup(setUp, { env: set(instance, "WRANGLER_CI_OVERRIDE_NAME", "existing-app") });
+    expect(result.status, result.output).toBe(0);
+    expect(instance.home.workers["existing-app"]).toEqual(app);
+    expect(Object.keys(instance.home.workers).sort()).toEqual(["existing-app", "waymark-content", "waymark-control"]);
+  });
+
+  it.each(places)("uses the top-level environment, with CLOUDFLARE_ENV in %s", async (_, set) => {
+    const instance = new Instance();
+    instance.change((__, home) => { home.workers["waymark-control-production"] = app; });
+    const env = set(instance, "CLOUDFLARE_ENV", "production");
+    const result = await instance.setup(setUp, { env, terminal: true });
+    expect(result.status, result.output).toBe(0);
+    expect(instance.home.workers["waymark-control-production"]).toEqual(app);
+    expect(instance.home.databases[0]!.links).toHaveLength(1);
+  });
+
+  it.each(places.flatMap(([place, set]) => [
+    ["CLOUDFLARE_API_BASE_URL", "https://api.example.com"], ["CF_API_BASE_URL", "https://api.example.com"],
+    ["WRANGLER_API_ENVIRONMENT", "staging"], ["CLOUDFLARE_COMPLIANCE_REGION", "fedramp_high"],
+  ].map(([name, value]) => [name!, place, value!, set] as const)))("stops before any call when %s is in %s", async (name, _, value, set) => {
+    const instance = new Instance();
+    const { status, json } = await instance.json(setUp, { env: set(instance, name, value) });
+    expect(status).toBe(1);
+    expect(json.error).toContain(name);
+    expect(instance.calls).toEqual([]);
+    expect(instance.text("elsewhere.txt")).toBe("");
+  });
+
+  it("still reads a token from .env, and accepts settings that change nothing", async () => {
+    const instance = new Instance();
+    writeFileSync(join(instance.workers, ".env"), "CLOUDFLARE_API_TOKEN=secret-token\nWRANGLER_API_ENVIRONMENT='production'\n");
+    const result = await instance.setup(setUp, { env: { CLOUDFLARE_COMPLIANCE_REGION: "public" } });
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).not.toContain("secret-token");
+  });
+
+  it("keeps Wrangler asking about hostnames in use when a CI setting would answer yes", async () => {
+    const instance = new Instance();
+    const result = await instance.setup(["--pages-host", "pages.example.com", "--control-host", "control.example.com", "--yes", "--no-login"], {
+      terminal: true, env: { BUILD_ID: "7" },
+    });
+    expect(result.status, result.output).toBe(0);
+    const deploys = instance.calls.filter((call) => call.step.startsWith("deploy "));
+    expect(deploys.map((call) => call.ci)).toEqual(["false", "false"]);
+  });
+});
+
+describe.concurrent("changes made while setup runs", () => {
+  it("stops when another run finished setup before the owner answered", async () => {
+    const instance = new Instance();
+    const other = async () => { expect((await instance.setup(setUp)).status).toBe(0); instance.forgetCalls(); };
+    const result = await instance.setup(["--subdomain", "acme"], { terminal: true, answers: [["Continue?", "y", other]] });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("changed while setup waited");
+    expect(result.output).toContain("npm run setup");
+    expect(instance.changes).toEqual([]);
+    expect(instance.keys).toHaveLength(1);
+  });
+
+  it("stops when configs for another account appeared before the owner answered", async () => {
+    const other = new Instance();
+    other.change((cloud) => { cloud.accounts = [{ id: accountB, name: "Bravo" }]; });
+    expect((await other.setup(["--subdomain", "bravo", "--yes"])).status).toBe(0);
+
+    const instance = new Instance();
+    instance.change((cloud) => { cloud.in[accountB] = other.read().in[accountB]!; });
+    const before = instance.text("cloud.json");
+    const appear = () => {
+      for (const role of ["control", "content"]) copyFileSync(join(other.workers, `wrangler.${role}.toml`), join(instance.workers, `wrangler.${role}.toml`));
+    };
+    const result = await instance.setup(["--subdomain", "acme"], { terminal: true, answers: [["Continue?", "y", appear]] });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("changed while setup waited");
+    expect(instance.changes).toEqual([]);
+    expect(instance.text("cloud.json")).toBe(before);
+  });
+
+  it("never writes over a signing key that appeared after the last look", async () => {
+    const instance = new Instance();
+    instance.change((cloud, home) => {
+      home.workers["waymark-control"] = { secrets: [], bindings: [] };
+      cloud.meanwhile = { step: "d1 migrations apply", worker: { secrets: ["WAYMARK_ADMIN_PASSCODE"], bindings: [] } };
+    });
+    const { status, json } = await instance.json([...setUp, "--use-existing"]);
+    expect(status).toBe(1);
+    expect(json.error).toContain("signing key");
+    expect(instance.changes.at(-1)).toBe("d1 migrations apply");
+  });
+
+  it("stops when a config changes to another account during the run", async () => {
+    const instance = new Instance();
+    instance.change((cloud) => { cloud.meanwhile = { step: "d1 migrations apply", account: accountB }; });
+    const { status, json } = await instance.json(setUp);
+    expect(status).toBe(1);
+    expect(json.error).toContain("another account");
+    expect(instance.changes.at(-1)).toBe("d1 migrations apply");
   });
 });
 

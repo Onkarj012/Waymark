@@ -198,6 +198,9 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
   replace a config or a signing key, and `--yes` must not cover using a database,
   Worker or hostname that already exists. The key goes to Wrangler through stdin
   only. Without a terminal it never asks and never makes an owner link.
+- **Setup and owner-link call Wrangler only through `wranglerCommand`**, which picks
+  the top-level environment and refuses another Cloudflare API. After the owner
+  says yes, setup looks again and stops if anything changed.
 - **Setup tests use only the fake Wrangler** in `workers/test/setup-fixture`, with an
   empty `HOME`. Never let a test or script run account commands with the real one.
 - **Control pages run one script**, `/admin/sign-in.js`, allowed by its full URL in

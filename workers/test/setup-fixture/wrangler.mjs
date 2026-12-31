@@ -1,8 +1,9 @@
 // Stands in for Wrangler in setup.test.ts. It keeps a pretend Cloudflare in
 // cloud.json, records every call, and never uses the network. Its output copies
 // the parts of Wrangler 4.177 that setup reads.
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
 
 const root = process.env.SETUP_TEST_ROOT;
 const file = join(root, "cloud.json");
@@ -16,16 +17,30 @@ const fail = (message) => {
   process.exit(1);
 };
 
+// Wrangler loads these from the current folder. A value that is already set wins,
+// but an empty one doesn't.
+for (const entry of [".env", ".env.local"]) {
+  if (!existsSync(entry)) continue;
+  for (const [key, value] of Object.entries(parseEnv(readFileSync(entry, "utf8")))) process.env[key] ||= value;
+}
+const flagEnvironment = args.find((arg) => arg.startsWith("--env="))?.slice(6);
+const environment = flagEnvironment ?? process.env.CLOUDFLARE_ENV;
+
 const configPath = option("-c");
 const config = configPath ? readFileSync(configPath, "utf8") : "";
 const setting = (key) => config.match(new RegExp(`^${key} = "([^"]*)"`, "m"))?.[1];
 const account = setting("account_id") ?? process.env.CLOUDFLARE_ACCOUNT_ID;
 
 const words = args.slice(0, args.findIndex((arg) => arg.startsWith("-")) >>> 0);
-const step = words[0] === "deploy" ? `deploy ${setting("name")}`
+const configName = environment ? `${setting("name")}-${environment}` : setting("name");
+const deployName = process.env.WRANGLER_CI_OVERRIDE_NAME ?? configName;
+const step = words[0] === "deploy" ? `deploy ${deployName}`
   : words[0] === "d1" ? words.slice(0, words[1] === "migrations" ? 3 : 2).join(" ")
   : words.slice(0, 2).join(" ");
-appendFileSync(join(root, "calls.ndjson"), `${JSON.stringify({ step, args, account })}\n`);
+appendFileSync(join(root, "calls.ndjson"), `${JSON.stringify({ step, args, account, ci: process.env.CI })}\n`);
+const elsewhere = ["CLOUDFLARE_API_BASE_URL", "CF_API_BASE_URL", "WRANGLER_API_ENVIRONMENT", "CLOUDFLARE_COMPLIANCE_REGION"]
+  .filter((key) => process.env[key] && !["production", "public"].includes(process.env[key]));
+if (elsewhere.length > 0) appendFileSync(join(root, "elsewhere.txt"), `${step} ${elsewhere}\n`);
 
 const failing = cloud.fail === step;
 if (failing && !cloud.failAfter) fail(`${step} failed [code: 9999]`);
@@ -51,8 +66,19 @@ if (step === "whoami") {
 
 const home = cloud.in[account];
 if (!home) fail(`More than one account available but unable to select one (${account})`);
-const database = home.databases.find((entry) => entry.uuid === setting("database_id"));
-const name = option("--name") ?? setting("name");
+// Something else that changes the account or a config while setup runs.
+if (cloud.meanwhile?.step === step) {
+  if (cloud.meanwhile.worker) home.workers["waymark-control"] = cloud.meanwhile.worker;
+  for (const role of cloud.meanwhile.account ? ["control", "content"] : []) {
+    const path = join(root, `workers/wrangler.${role}.toml`);
+    writeFileSync(path, readFileSync(path, "utf8").replace(/^account_id = .*$/m, `account_id = "${cloud.meanwhile.account}"`));
+  }
+  save();
+}
+// Database bindings belong to one environment. Names get its suffix.
+const database = environment ? undefined : home.databases.find((entry) => entry.uuid === setting("database_id"));
+const name = words[0] === "deploy" ? deployName
+  : option("--name") ? (flagEnvironment ? `${option("--name")}-${flagEnvironment}` : option("--name")) : configName;
 const worker = home.workers[name];
 
 switch (step) {
@@ -121,8 +147,15 @@ switch (step) {
         { type: "d1", name: "DB", id: database.uuid },
         ...["PUBLIC_BASE_URL", "CONTROL_BASE_URL"].map((key) => ({ type: "plain_text", name: key, text: setting(key) })),
       ],
+      crons: worker?.crons ?? [],
     };
     save();
+    if (config.includes("crons = ")) {
+      // The code is live by now. Wrangler registers the schedule afterwards.
+      if (cloud.cronFails) fail(`Trigger configuration for "${name}" was only partially updated`);
+      home.workers[name].crons = ["0 * * * *"];
+      save();
+    }
     const targets = [...config.matchAll(/^pattern = "([^"]*)"/gm)].map(([, host]) => `${host} (custom domain)`);
     targets.unshift(`https://${name}.${home.subdomain}.workers.dev`);
     if (process.env.WRANGLER_OUTPUT_FILE_PATH) {
