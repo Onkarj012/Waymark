@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kite-4 frame Rev B design review</title>
+<meta name="description" content="Sample data. Talonfield Robotics Kite-4 frame Rev B (KF-04B) vs Rev A (KF-04A): 26.1% lighter, first arm mode 78 to 124 Hz, hover IMU RMS 0.42 to 0.14 g, +5.9 min endurance, $11.40 cheaper. Approve with conditions.">
+<meta property="og:title" content="Kite-4 frame Rev B design review">
+<meta property="og:description" content="Sample data. Rev B is 26.1% lighter, clears the 85 Hz motor harmonic, cuts hover vibration by two thirds and adds 5.9 min of hover. Approve with conditions.">
+<meta property="og:image" content="assets/drone-poster.webp">
+<meta name="color-scheme" content="light dark">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #f4f6f5;
+  --surface: #ffffff;
+  --surface-2: #eef2f1;
+  --ink: #142021;
+  --muted: #56666a;
+  --line: #d9e0df;
+  --accent: #0b7a72;
+  --accent-soft: #d8efec;
+  --base: #8d9897;
+  --warn: #a6540a;
+  --warn-soft: #fbead9;
+  --stage: radial-gradient(120% 90% at 50% 35%, #ffffff 0%, #e4eaea 70%, #d6dedd 100%);
+  --radius: 14px;
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c1213;
+    --surface: #141c1d;
+    --surface-2: #1a2425;
+    --ink: #e5eeed;
+    --muted: #9aaaa9;
+    --line: #273334;
+    --accent: #3cc6b8;
+    --accent-soft: #123632;
+    --base: #6f7c7b;
+    --warn: #f2a65a;
+    --warn-soft: #3a2816;
+    --stage: radial-gradient(120% 90% at 50% 35%, #223031 0%, #121a1b 70%, #0c1213 100%);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0c1213; --surface: #141c1d; --surface-2: #1a2425; --ink: #e5eeed; --muted: #9aaaa9;
+  --line: #273334; --accent: #3cc6b8; --accent-soft: #123632; --base: #6f7c7b; --warn: #f2a65a;
+  --warn-soft: #3a2816; --stage: radial-gradient(120% 90% at 50% 35%, #223031 0%, #121a1b 70%, #0c1213 100%);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.55 var(--font);
+  font-feature-settings: "cv11", "ss01";
+}
+main { max-width: 1120px; margin: 0 auto; padding: 28px 16px 64px; }
+a { color: var(--accent); text-underline-offset: 2px; }
+h1, h2, h3 { line-height: 1.2; margin: 0; letter-spacing: -0.015em; }
+h1 { font-size: clamp(1.7rem, 1.1rem + 2.6vw, 2.75rem); font-weight: 700; max-width: 22ch; }
+h2 { font-size: clamp(1.25rem, 1.05rem + 0.8vw, 1.6rem); font-weight: 650; }
+h3 { font-size: 1rem; font-weight: 650; }
+p { margin: 0 0 0.8em; }
+.num, td, .kpi-value { font-variant-numeric: tabular-nums; }
+code, .pn { font-family: var(--mono); font-size: 0.88em; }
+.pn { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 0.05em 0.4em; white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Header */
+.eyebrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 14px; color: var(--muted); font-size: 0.875rem; font-weight: 550; }
+.sample {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--warn-soft); color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  border-radius: 999px; padding: 3px 10px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.02em;
+}
+.sample::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.lede { color: var(--muted); max-width: 68ch; margin-top: 12px; font-size: 1.05rem; }
+
+.verdict {
+  margin-top: 22px;
+  display: grid; gap: 6px 20px; grid-template-columns: auto 1fr; align-items: start;
+  background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--accent);
+  border-radius: var(--radius); padding: 18px 20px;
+}
+.verdict-badge {
+  grid-row: span 2; align-self: center;
+  background: var(--accent); color: var(--surface);
+  font-weight: 750; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 8px 12px; border-radius: 10px; text-align: center; line-height: 1.25;
+}
+.verdict strong { font-size: 1.15rem; }
+.verdict p { margin: 0; color: var(--muted); }
+@media (max-width: 560px) {
+  .verdict { grid-template-columns: 1fr; }
+  .verdict-badge { grid-row: auto; justify-self: start; }
+}
+
+.kpis { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 10px; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 2px; }
+.kpi-label { color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+.kpi-value { font-size: clamp(1.35rem, 1.1rem + 0.9vw, 1.8rem); font-weight: 720; letter-spacing: -0.02em; color: var(--accent); }
+.kpi-detail { font-size: 0.82rem; color: var(--muted); }
+.kpi-detail b { color: var(--ink); font-weight: 600; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi:last-child { grid-column: 1 / -1; } }
+
+nav.toc { margin: 22px 0 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+nav.toc a { font-size: 0.85rem; font-weight: 600; text-decoration: none; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--surface); }
+nav.toc a:hover { color: var(--accent); border-color: var(--accent); }
+
+/* Sections */
+section { margin-top: 44px; scroll-margin-top: 16px; }
+.section-head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+.section-head p { margin: 0; color: var(--muted); max-width: 60ch; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.split { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start; }
+@media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+figure { margin: 0; }
+figcaption { color: var(--muted); font-size: 0.9rem; padding: 12px 16px 14px; }
+figcaption strong { color: var(--ink); }
+
+/* 3D viewer */
+.viewer { overflow: hidden; }
+.stage { position: relative; aspect-ratio: 16 / 10; background: var(--stage); }
+@media (max-width: 560px) { .stage { aspect-ratio: 1 / 1; } }
+.stage > img, .stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stage > img { object-fit: cover; transition: opacity 0.4s ease; }
+.stage > canvas { touch-action: none; cursor: grab; }
+.stage > canvas:active { cursor: grabbing; }
+.viewer[data-state="ready"] .stage > img { opacity: 0; pointer-events: none; }
+.viewer:not([data-state="ready"]) .stage > canvas { visibility: hidden; }
+.viewer-status {
+  position: absolute; left: 12px; bottom: 12px; margin: 0;
+  background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--line);
+  border-radius: 8px; padding: 4px 10px; font-size: 0.82rem; color: var(--muted);
+}
+.viewer-status:empty { display: none; }
+.hint { position: absolute; right: 12px; top: 12px; font-size: 0.75rem; color: var(--muted); background: color-mix(in srgb, var(--surface) 80%, transparent); border-radius: 6px; padding: 2px 8px; }
+.viewer:not([data-state="ready"]) .hint { display: none; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 0; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.seg button, .btn {
+  font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--ink);
+  background: transparent; border: 0; padding: 7px 12px; cursor: pointer; min-height: 36px;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+.btn { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.parts { margin: 0; padding: 16px 18px; }
+.parts h3 { margin-bottom: 8px; }
+.parts ul { margin: 0 0 12px; padding-left: 1.1em; }
+.parts li { margin: 4px 0; }
+.swatch { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 3px; margin-right: 6px; vertical-align: 0; border: 1px solid var(--line); }
+
+/* Video */
+.video-wrap video { width: 100%; display: block; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius) var(--radius) 0 0; }
+.transcript { list-style: none; margin: 0; padding: 4px 16px 16px; display: grid; gap: 8px; }
+.transcript li { display: grid; grid-template-columns: 4.2em 1fr; gap: 10px; font-size: 0.9rem; }
+.transcript time { font-family: var(--mono); font-size: 0.8rem; color: var(--accent); padding-top: 2px; }
+.transcript button { all: unset; cursor: pointer; font-family: var(--mono); font-size: 0.8rem; color: var(--accent); padding-top: 2px; text-decoration: underline; text-underline-offset: 2px; }
+.transcript button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* Modal map */
+.modal-map { padding: 16px 16px 4px; display: grid; gap: 8px 24px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; }
+@media (max-width: 860px) { .modal-map { grid-template-columns: 1fr; } }
+.modal-map svg { width: 100%; height: auto; display: block; }
+.modal-map text { font-size: 11px; }
+.modal-map .row-label { font-size: 14px; }
+.modal-map .v, .modal-map .harm-label { font-size: 13px; }
+@media (max-width: 560px) { .modal-map text { font-size: 14px; } .modal-map .row-label, .modal-map .v, .modal-map .harm-label { font-size: 17px; } }
+.mm-text { padding: 0 0 12px; font-size: 0.95rem; }
+.mm-text p:last-child { margin: 0; color: var(--muted); }
+.modal-map text { fill: var(--muted); font-family: var(--font); }
+.modal-map .row-label { fill: var(--ink); font-weight: 650; }
+.modal-map .axis { stroke: var(--line); }
+.modal-map .track { stroke: var(--line); stroke-width: 1; }
+.modal-map .zone { fill: var(--warn); opacity: 0.09; }
+.modal-map .harm { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 5 4; }
+.modal-map .harm-label { fill: var(--warn); font-weight: 650; }
+.modal-map .a { fill: var(--base); }
+.modal-map .a-bad { fill: var(--warn); }
+.modal-map .b { fill: var(--accent); }
+.modal-map .v { fill: var(--ink); font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.82rem; color: var(--muted); padding: 0 16px 12px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+
+/* Table */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table { width: 100%; border-collapse: collapse; min-width: 620px; font-size: 0.92rem; }
+caption { text-align: left; padding: 14px 16px 8px; color: var(--muted); font-size: 0.88rem; caption-side: top; }
+th, td { padding: 9px 16px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { position: sticky; top: 0; background: var(--surface-2); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+thead th small { display: block; text-transform: none; letter-spacing: 0; font-family: var(--mono); font-weight: 500; }
+tbody th { font-weight: 550; }
+tbody th small { display: block; color: var(--muted); font-weight: 400; font-size: 0.8rem; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+tr.group th { background: var(--surface); color: var(--accent); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 16px; font-weight: 750; }
+.d-good { color: var(--accent); font-weight: 650; }
+.d-warn { color: var(--warn); font-weight: 650; }
+.d-flat { color: var(--muted); font-weight: 600; }
+tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
+.table-note { color: var(--muted); font-size: 0.88rem; margin: 16px 0 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 560px) {
+  #specs tbody th[scope="row"] { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--line); }
+  #specs thead th:first-child { left: 0; z-index: 2; }
+}
+
+/* Chart */
+.chart-card { padding: 16px 16px 4px; }
+.chart-top { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.chart-box { position: relative; height: 380px; }
+@media (max-width: 560px) { .chart-box { height: 420px; } }
+.chart-fallback { display: none; color: var(--muted); font-size: 0.9rem; padding: 8px 0; }
+.no-chart .chart-box, .no-chart .chart-top .seg { display: none; }
+.no-chart .chart-fallback { display: block; }
+details { border-top: 1px solid var(--line); margin-top: 8px; }
+details > summary { cursor: pointer; padding: 12px 0; font-weight: 600; font-size: 0.9rem; color: var(--accent); }
+details table { min-width: 480px; }
+details th, details td { padding: 7px 10px; }
+
+/* Sign-off */
+.signoff { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); list-style: none; padding: 0; margin: 0; }
+@media (max-width: 760px) { .signoff { grid-template-columns: 1fr; } }
+.signoff li { padding: 14px 16px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; }
+.signoff .pill { grid-row: span 2; font-size: 0.72rem; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.pill.ok { background: var(--accent-soft); color: var(--accent); }
+.pill.cond { background: var(--warn-soft); color: var(--warn); }
+.signoff p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+.signoff h3 { font-size: 0.98rem; }
+.note { color: var(--muted); font-size: 0.88rem; margin-top: 12px; }
+
+/* Footer */
+footer.source { margin-top: 48px; border-top: 1px solid var(--line); padding-top: 20px; color: var(--muted); font-size: 0.9rem; }
+.prompt { white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 0.82rem; line-height: 1.6; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; color: var(--ink); margin: 8px 0 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+@media print {
+  :root { --bg: #fff; --surface: #fff; --surface-2: #f3f5f5; --ink: #000; --muted: #333; --line: #bbb; --accent: #0b6b64; --warn: #8a4507; }
+  body { font-size: 11pt; }
+  main { max-width: none; padding: 0; }
+  nav.toc, .toolbar, .chart-top .seg, .hint, .viewer-status { display: none !important; }
+  .stage > canvas { display: none !important; }
+  .stage > img { opacity: 1 !important; }
+  .stage { aspect-ratio: 16 / 9; }
+  .video-wrap video { display: none; }
+  .card, figure, .kpi, .signoff li, tr, .verdict { break-inside: avoid; }
+  section { margin-top: 24px; }
+  thead th { position: static; }
+  .table-wrap { overflow: visible; }
+  table { min-width: 0; }
+  details > summary { display: none; }
+  a { color: inherit; }
+}
+.print-only { display: none; }
+@media print { .print-only { display: block; } }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">
+    <span class="sample" role="note">Sample data</span>
+    <span>Talonfield Robotics · Hardware design review</span>
+    <span>Kite-4 Micro Survey Quadcopter</span>
+  </div>
+  <h1>Kite-4 frame Rev B is lighter, stiffer, quieter and cheaper</h1>
+  <p class="lede">
+    This review compares the redesigned tapered-truss frame <span class="pn">KF-04B</span> (Rev B) with the
+    baseline split-plate frame <span class="pn">KF-04A</span> (Rev A). All figures come from
+    <a href="assets/drone-specs.json">drone-specs.json</a>. The data in this page is illustrative sample data.
+  </p>
+
+  <div class="verdict" role="region" aria-label="Sign-off verdict">
+    <div class="verdict-badge">Approve<br>with conditions</div>
+    <strong>Release Rev B to pilot build. Clear the four manufacturing conditions before production.</strong>
+    <p>Rev B wins on every structural, flight and cost measure we track. Its lowest vibration mode now sits 39% above the 85 Hz motor harmonic; Rev A had two modes below it. The open items are tooling and inspection changes, not design problems.</p>
+  </div>
+
+  <ul class="kpis" aria-label="Key results, Rev A to Rev B">
+    <li class="kpi">
+      <span class="kpi-label">Structural mass</span>
+      <span class="kpi-value">−26.1%</span>
+      <span class="kpi-detail"><b>184.0 → 136.0 g</b> (−48.0 g)</span>
+    </li>
+    <li class="kpi">
+      <span class="kpi-label">1st arm bending mode</span>
+      <span class="kpi-value">+59%</span>
+      <span class="kpi-detail"><b>78 → 124 Hz</b>, clears 85 Hz</span>
+    </li>
+    <li class="kpi">
+      <span class="kpi-label">Hover IMU vibration</span>
+      <span class="kpi-value">−66.7%</span>
+      <span class="kpi-detail"><b>0.42 → 0.14 g</b> RMS</span>
+    </li>
+    <li class="kpi">
+      <span class="kpi-label">Hover endurance</span>
+      <span class="kpi-value">+5.9 min</span>
+      <span class="kpi-detail"><b>22.5 → 28.4 min</b> (+26.2%)</span>
+    </li>
+    <li class="kpi">
+      <span class="kpi-label">Unit BOM cost</span>
+      <span class="kpi-value">−$11.40</span>
+      <span class="kpi-detail"><b>$146.80 → $135.40</b> (−7.8%)</span>
+    </li>
+  </ul>
+
+  <nav class="toc" aria-label="Sections">
+    <a href="#model">3D model</a>
+    <a href="#flight">Flight test video</a>
+    <a href="#specs">Specs &amp; modes</a>
+    <a href="#mass">Mass breakdown</a>
+    <a href="#signoff">Sign-off notes</a>
+    <a href="#prompt">Prompt</a>
+  </nav>
+</header>
+
+<section id="model" aria-labelledby="model-h">
+  <div class="section-head">
+    <h2 id="model-h">Rev B frame model</h2>
+    <p>Drag to rotate, scroll or pinch to zoom, right-drag to pan.</p>
+  </div>
+  <div class="split">
+    <figure class="card viewer" id="viewer" data-state="loading">
+      <div class="stage">
+        <img src="assets/drone-poster.webp" width="960" height="540" alt="Static render of the Kite-4 Rev B frame: carbon X-frame with teal standoffs, an amber camera cage at the front and four rotors.">
+        <canvas id="scene" role="img" aria-label="Rotatable 3D model of the Kite-4 Rev B frame (KF-04B). A text description is next to the viewer."></canvas>
+        <span class="hint" aria-hidden="true">Drag to rotate</span>
+        <p class="viewer-status" id="viewer-status" role="status">Loading 3D model…</p>
+      </div>
+      <div class="toolbar" role="toolbar" aria-label="3D view controls">
+        <div class="seg" role="group" aria-label="Camera view">
+          <button type="button" data-view="iso" aria-pressed="true" disabled>Iso</button>
+          <button type="button" data-view="top" aria-pressed="false" disabled>Top</button>
+          <button type="button" data-view="front" aria-pressed="false" disabled>Front</button>
+          <button type="button" data-view="side" aria-pressed="false" disabled>Side</button>
+        </div>
+        <button type="button" class="btn" data-toggle="wire" aria-pressed="false" disabled>Wireframe</button>
+        <button type="button" class="btn" data-toggle="spin" aria-pressed="false" disabled>Auto-rotate</button>
+      </div>
+      <figcaption><strong>KF-04B, 232 mm wheelbase.</strong> Model file: <a href="assets/drone-frame-v2.glb">drone-frame-v2.glb</a>. If WebGL is unavailable, the static render stays in place.</figcaption>
+    </figure>
+
+    <div class="card parts">
+      <h3>What the model shows</h3>
+      <p>An X-configuration quadcopter frame seen from above and in three-quarter view. The parts, as named in the model file:</p>
+      <ul>
+        <li><span class="swatch" style="background:#2b2f31"></span><b>Carbon frame</b>: tapered truss arms and monocoque center section in T700 UD/twill hybrid carbon.</li>
+        <li><span class="swatch" style="background:#1fa89a"></span><b>Teal standoffs</b>: 7075-T6 aluminum, replacing Rev A's 6061-T6.</li>
+        <li><span class="swatch" style="background:#e39a2d"></span><b>Amber camera cage</b> at the nose, carrying the survey camera lens.</li>
+        <li><span class="swatch" style="background:#5a6468"></span><b>Motors</b>: bells and copper stators at each arm tip, with rotors.</li>
+        <li><span class="swatch" style="background:#3b4a55"></span><b>Battery tray</b> on the center section.</li>
+      </ul>
+      <h3>What changed from Rev A</h3>
+      <p>Rev A bolted two flat carbon plates together on standoffs. Rev B tapers each arm into a truss and joins it to a single-piece center section. That removes plate mass, nearly doubles torsional rigidity (1.85 → 3.42 N·m/°) and halves arm tip deflection under 10 N (2.48 → 1.18 mm).</p>
+    </div>
+  </div>
+</section>
+
+<section id="flight" aria-labelledby="flight-h">
+  <div class="section-head">
+    <h2 id="flight-h">Bench and flight stability comparison</h2>
+    <p>Captions are on by default. Select a timestamp to jump to that moment.</p>
+  </div>
+  <div class="split">
+    <figure class="card video-wrap">
+      <video id="flight-video" controls preload="metadata" poster="assets/drone-poster.webp" playsinline aria-describedby="flight-cap">
+        <source src="assets/drone-test-flight.webm" type="video/webm">
+        <track kind="captions" src="assets/drone-test-flight.vtt" srclang="en" label="English" default>
+        Your browser cannot play this video. <a href="assets/drone-test-flight.webm">Download the clip</a>.
+      </video>
+      <figcaption id="flight-cap"><strong>Hover spin-up, gust disturbance and steady state, Rev A vs Rev B.</strong> Rev B settles within one cycle after a gust, where Rev A's horizon swings ±3.2°.</figcaption>
+    </figure>
+    <div class="card">
+      <h3 style="padding:16px 16px 8px">Transcript</h3>
+      <ol class="transcript">
+        <li><button type="button" data-seek="0">0:00</button><span>Baseline hover spin-up: Rev A shows 78 Hz arm resonance (0.42 g IMU RMS) while Rev B holds steady at 0.14 g.</span></li>
+        <li><button type="button" data-seek="2">0:02</button><span>Mid-hover gust disturbance: Rev A's horizon oscillates ±3.2° with visible tip flex. Rev B's tapered truss damps the excitation within one cycle.</span></li>
+        <li><button type="button" data-seek="4">0:04</button><span>Steady-state telemetry: Rev B runs 740 RPM lower and cuts IMU vibration by 66.7%, extending hover endurance to 28.4 min.</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="specs" aria-labelledby="specs-h">
+  <div class="section-head">
+    <h2 id="specs-h">Specs and modal comparison</h2>
+    <p>Rev A had two modes below the 85 Hz motor harmonic. Rev B has none; its lowest is 118 Hz.</p>
+  </div>
+
+  <figure class="card modal-map">
+    <div>
+    <svg viewBox="0 0 480 196" role="img" aria-labelledby="mm-title mm-desc">
+      <title id="mm-title">First vibration modes of Rev A and Rev B against the 85 Hz motor harmonic</title>
+      <desc id="mm-desc">Rev A modes: camera cage pitch 64 Hz and arm bending 78 Hz, both below 85 Hz; arm torsion 134 Hz; center plate saddle 192 Hz. Rev B modes: camera cage pitch 118 Hz, arm bending 124 Hz, arm torsion 208 Hz, center plate saddle 276 Hz, all above 85 Hz.</desc>
+      <rect class="zone" x="64" y="34" width="110.5" height="132"/>
+      <line class="track" x1="64" y1="78" x2="454" y2="78"/>
+      <line class="track" x1="64" y1="138" x2="454" y2="138"/>
+      <text class="row-label" x="0" y="82">Rev A</text>
+      <text class="row-label" x="0" y="142">Rev B</text>
+      <line class="harm" x1="174.5" y1="30" x2="174.5" y2="166"/>
+      <text class="harm-label" x="178" y="24">85 Hz motor harmonic</text>
+      <!-- Rev A: x = 64 + 1.3 f -->
+      <circle class="a-bad" cx="147.2" cy="78" r="6"/><text class="v" x="147.2" y="104" text-anchor="middle">64</text>
+      <circle class="a-bad" cx="165.4" cy="78" r="6"/><text class="v" x="165.4" y="64" text-anchor="middle">78</text>
+      <circle class="a" cx="238.2" cy="78" r="6"/><text class="v" x="238.2" y="64" text-anchor="middle">134</text>
+      <circle class="a" cx="313.6" cy="78" r="6"/><text class="v" x="313.6" y="64" text-anchor="middle">192</text>
+      <!-- Rev B -->
+      <circle class="b" cx="217.4" cy="138" r="6"/><text class="v" x="217.4" y="124" text-anchor="middle">118</text>
+      <circle class="b" cx="225.2" cy="138" r="6"/><text class="v" x="229.2" y="162" text-anchor="middle">124</text>
+      <circle class="b" cx="334.4" cy="138" r="6"/><text class="v" x="334.4" y="124" text-anchor="middle">208</text>
+      <circle class="b" cx="422.8" cy="138" r="6"/><text class="v" x="422.8" y="124" text-anchor="middle">276</text>
+      <line class="axis" x1="64" y1="172" x2="454" y2="172"/>
+      <g text-anchor="middle">
+        <text x="64" y="190">0</text><text x="129" y="190">50</text><text x="194" y="190">100</text>
+        <text x="259" y="190">150</text><text x="324" y="190">200</text><text x="389" y="190">250</text>
+        <text x="454" y="190" text-anchor="end">300 Hz</text>
+      </g>
+    </svg>
+    <div class="legend" aria-hidden="true">
+      <span style="--c: var(--warn)">Rev A mode below harmonic</span>
+      <span style="--c: var(--base)">Rev A mode</span>
+      <span style="--c: var(--accent)">Rev B mode</span>
+    </div>
+    </div>
+    <figcaption class="mm-text">
+      <p><strong>Why the harmonic matters.</strong> The motors excite the frame at 85 Hz. A structural mode close to that frequency resonates and shows up as camera and IMU vibration.</p>
+      <p>Rev A's arm bending mode sat 8.2% below it and its camera cage pitch 24.7% below. Rev B's lowest mode is 118 Hz, 38.8% above, which matches the drop in hover IMU RMS from 0.42 g to 0.14 g.</p>
+    </figcaption>
+  </figure>
+
+  <p class="table-note">Green change is an improvement. Amber needs a manufacturing action or sits below the motor harmonic.</p>
+  <div class="card table-wrap">
+    <table>
+      <caption class="sr-only">Rev A vs Rev B specifications and modal frequencies</caption>
+      <thead>
+        <tr>
+          <th scope="col">Parameter</th>
+          <th scope="col" class="n">Rev A <small>KF-04A</small></th>
+          <th scope="col" class="n">Rev B <small>KF-04B</small></th>
+          <th scope="col" class="n">Change</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="group"><th scope="rowgroup" colspan="4">Construction</th></tr>
+        <tr><th scope="row">Architecture</th><td class="n">Split-plate</td><td class="n">Tapered truss monocoque</td><td class="n d-flat">Redesign</td></tr>
+        <tr><th scope="row">Material</th><td class="n">3K twill carbon<br>6061-T6 standoffs</td><td class="n">T700 UD/twill hybrid<br>7075-T6 teal standoffs</td><td class="n d-warn">New spec</td></tr>
+        <tr><th scope="row">Wheelbase</th><td class="n">228 mm</td><td class="n">232 mm</td><td class="n d-warn">+4 mm (+1.8%)</td></tr>
+
+        <tr class="group"><th scope="rowgroup" colspan="4">Mass, payload and cost</th></tr>
+        <tr><th scope="row">Structural mass</th><td class="n">184.0 g</td><td class="n">136.0 g</td><td class="n d-good">−48.0 g (−26.1%)</td></tr>
+        <tr><th scope="row">All-up mass</th><td class="n">642 g</td><td class="n">594 g</td><td class="n d-good">−48 g (−7.5%)</td></tr>
+        <tr><th scope="row">Payload capacity</th><td class="n">165 g</td><td class="n">225 g</td><td class="n d-good">+60 g (+36.4%)</td></tr>
+        <tr><th scope="row">Hover endurance</th><td class="n">22.5 min</td><td class="n">28.4 min</td><td class="n d-good">+5.9 min (+26.2%)</td></tr>
+        <tr><th scope="row">Unit BOM cost</th><td class="n">$146.80</td><td class="n">$135.40</td><td class="n d-good">−$11.40 (−7.8%)</td></tr>
+
+        <tr class="group"><th scope="rowgroup" colspan="4">Stiffness and vibration</th></tr>
+        <tr><th scope="row">Arm tip deflection<small>at 10 N tip load</small></th><td class="n">2.48 mm</td><td class="n">1.18 mm</td><td class="n d-good">−52.4%</td></tr>
+        <tr><th scope="row">Torsional rigidity</th><td class="n">1.85 N·m/°</td><td class="n">3.42 N·m/°</td><td class="n d-good">+84.9%</td></tr>
+        <tr><th scope="row">IMU RMS at hover</th><td class="n">0.42 g</td><td class="n">0.14 g</td><td class="n d-good">−66.7%</td></tr>
+
+        <tr class="group"><th scope="rowgroup" colspan="4">Modal frequencies (85 Hz motor harmonic)</th></tr>
+        <tr><th scope="row">Arm bending, 1st</th><td class="n d-warn">78 Hz<br><small>8.2% below</small></td><td class="n">124 Hz<br><small>45.9% above</small></td><td class="n d-good">+46 Hz (+59.0%)</td></tr>
+        <tr><th scope="row">Arm torsion, 1st</th><td class="n">134 Hz</td><td class="n">208 Hz</td><td class="n d-good">+74 Hz (+55.2%)</td></tr>
+        <tr><th scope="row">Center plate saddle</th><td class="n">192 Hz</td><td class="n">276 Hz</td><td class="n d-good">+84 Hz (+43.8%)</td></tr>
+        <tr><th scope="row">Camera cage pitch</th><td class="n d-warn">64 Hz<br><small>24.7% below</small></td><td class="n">118 Hz<br><small>38.8% above</small></td><td class="n d-good">+54 Hz (+84.4%)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="mass" aria-labelledby="mass-h">
+  <div class="section-head">
+    <h2 id="mass-h">Where the 48 g came from</h2>
+    <p>Arms and center plates account for 30.5 g, nearly two thirds of the saving. Every subsystem got lighter.</p>
+  </div>
+  <figure class="card chart-card" id="mass-card">
+    <div class="chart-top">
+      <h3 id="mass-chart-title">Subsystem mass, grams</h3>
+      <div class="seg" role="group" aria-label="Chart mode">
+        <button type="button" data-mode="compare" aria-pressed="true">Rev A vs Rev B</button>
+        <button type="button" data-mode="saved" aria-pressed="false">Mass saved</button>
+      </div>
+    </div>
+    <div class="chart-box">
+      <canvas id="mass-chart" role="img" aria-label="Horizontal bar chart of subsystem mass. Frame arms 68.0 to 49.0 g, center plates 44.0 to 32.5 g, standoffs and hardware 21.0 to 14.0 g, camera cage 18.5 to 14.5 g, battery tray 14.0 to 10.5 g, landing skids 11.5 to 9.0 g, vibration dampers 7.0 to 6.5 g."></canvas>
+    </div>
+    <p class="chart-fallback">The interactive chart could not load. The table below has the same values.</p>
+    <details id="mass-details">
+      <summary>Show subsystem mass table</summary>
+      <div class="table-wrap">
+        <table>
+          <caption>Subsystem mass, Rev A vs Rev B</caption>
+          <thead><tr><th scope="col">Subsystem</th><th scope="col" class="n">Rev A</th><th scope="col" class="n">Rev B</th><th scope="col" class="n">Saved</th><th scope="col" class="n">Share of saving</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Frame arms</th><td class="n">68.0 g</td><td class="n">49.0 g</td><td class="n">19.0 g (−27.9%)</td><td class="n">39.6%</td></tr>
+            <tr><th scope="row">Center plates</th><td class="n">44.0 g</td><td class="n">32.5 g</td><td class="n">11.5 g (−26.1%)</td><td class="n">24.0%</td></tr>
+            <tr><th scope="row">Standoffs &amp; hardware</th><td class="n">21.0 g</td><td class="n">14.0 g</td><td class="n">7.0 g (−33.3%)</td><td class="n">14.6%</td></tr>
+            <tr><th scope="row">Camera cage</th><td class="n">18.5 g</td><td class="n">14.5 g</td><td class="n">4.0 g (−21.6%)</td><td class="n">8.3%</td></tr>
+            <tr><th scope="row">Battery tray</th><td class="n">14.0 g</td><td class="n">10.5 g</td><td class="n">3.5 g (−25.0%)</td><td class="n">7.3%</td></tr>
+            <tr><th scope="row">Landing skids</th><td class="n">11.5 g</td><td class="n">9.0 g</td><td class="n">2.5 g (−21.7%)</td><td class="n">5.2%</td></tr>
+            <tr><th scope="row">Vibration dampers</th><td class="n">7.0 g</td><td class="n">6.5 g</td><td class="n">0.5 g (−7.1%)</td><td class="n">1.0%</td></tr>
+            <tr><th scope="row">Total structure</th><td class="n"><b>184.0 g</b></td><td class="n"><b>136.0 g</b></td><td class="n"><b>48.0 g (−26.1%)</b></td><td class="n">100%</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </figure>
+</section>
+
+<section id="signoff" aria-labelledby="signoff-h">
+  <div class="section-head">
+    <h2 id="signoff-h">Manufacturing sign-off notes</h2>
+    <p>Four areas are cleared on the data. Four conditions must close before production release.</p>
+  </div>
+  <ol class="signoff">
+    <li class="card"><span class="pill ok">Cleared</span><h3>Structures</h3><p>No mode below 118 Hz. First arm bending at 124 Hz sits 45.9% above the 85 Hz motor harmonic. Tip deflection halves and torsional rigidity rises 84.9%.</p></li>
+    <li class="card"><span class="pill ok">Cleared</span><h3>Flight test</h3><p>Hover IMU RMS falls from 0.42 g to 0.14 g. Hover endurance rises from 22.5 to 28.4 min at 48 g less all-up mass.</p></li>
+    <li class="card"><span class="pill ok">Cleared</span><h3>Cost</h3><p>Unit BOM drops from $146.80 to $135.40, saving $11.40 per frame despite the higher-grade carbon and 7075 standoffs.</p></li>
+    <li class="card"><span class="pill ok">Cleared</span><h3>Payload</h3><p>Capacity rises from 165 g to 225 g, which leaves 60 g of new headroom for survey sensors.</p></li>
+    <li class="card"><span class="pill cond">Condition</span><h3>Wheelbase +4 mm</h3><p>232 mm vs 228 mm. Update the arm cutting and bonding jigs. Recheck prop-to-frame clearance and any Rev A prop guards or cases that are reused.</p></li>
+    <li class="card"><span class="pill cond">Condition</span><h3>New laminate</h3><p>T700 UD/twill hybrid replaces 3K twill. UD plies lose stiffness if laid off-axis, so add ply-orientation and void checks to first-article inspection.</p></li>
+    <li class="card"><span class="pill cond">Condition</span><h3>Standoff alloy change</h3><p>7075-T6 teal standoffs replace 6061-T6. Update the drawing callouts and anodize spec, and keep Rev A stock segregated so the alloys are not mixed on the line.</p></li>
+    <li class="card"><span class="pill cond">Condition</span><h3>Dampers unchanged</h3><p>Dampers are the only subsystem nearly untouched (7.0 → 6.5 g) while every frame mode moved up. Confirm the current damper choice still suits the new frame before locking the BOM.</p></li>
+  </ol>
+  <p class="note">Signatures are not recorded in this sample. Conditions are reviewer recommendations derived from the spec changes above.</p>
+</section>
+
+<footer class="source" id="prompt">
+  <h2 style="font-size:1.1rem;margin-bottom:6px">Source and prompt</h2>
+  <p>Data: <a href="assets/drone-specs.json">assets/drone-specs.json</a>. Sample data for demonstration only.</p>
+  <p style="margin-bottom:4px">This page was written from the following prompt, reproduced verbatim:</p>
+  <pre class="prompt">Write a Waymark hardware design review for **Talonfield Robotics** evaluating the **Kite-4 Micro Survey Quadcopter** frame redesign: **Rev B (`KF-04B`)** vs baseline **Rev A (`KF-04A`)** using `assets/drone-specs.json`. Structural mass dropped 26.1% (184.0 g → 136.0 g), first arm bending mode increased 59% (78 Hz → 124 Hz, clearing the 85 Hz motor harmonic), hover IMU RMS fell from 0.42 g to 0.14 g, and hover endurance increased from 22.5 min to 28.4 min while cutting unit BOM cost by $11.40. Include: an answer-first sign-off verdict and KPI strip, an interactive rotatable 3D model viewer of `assets/drone-frame-v2.glb` (with `assets/drone-poster.webp` fallback and WebGL-free description), the embedded bench/flight stability comparison video (`assets/drone-test-flight.webm` with `assets/drone-test-flight.vtt` captions), a before/after spec &amp; modal comparison table, an interactive subsystem mass breakdown chart, and manufacturing sign-off notes. Label it clearly as "Sample data" near the top, and include this prompt verbatim at the end.</pre>
+</footer>
+
+</main>
+
+<script type="application/json" id="spec-data">
+{"rev_a":{"subsystem_mass_g":{"frame_arms":68.0,"center_plates":44.0,"standoffs_hardware":21.0,"camera_cage":18.5,"battery_tray":14.0,"landing_skids":11.5,"vibration_dampers":7.0}},
+ "rev_b":{"subsystem_mass_g":{"frame_arms":49.0,"center_plates":32.5,"standoffs_hardware":14.0,"camera_cage":14.5,"battery_tray":10.5,"landing_skids":9.0,"vibration_dampers":6.5}}}
+</script>
+
+<script>
+(() => {
+  // Video: transcript timestamps seek the clip.
+  const video = document.getElementById("flight-video");
+  document.querySelectorAll("[data-seek]").forEach((b) => b.addEventListener("click", () => {
+    video.currentTime = Number(b.dataset.seek);
+    video.focus();
+  }));
+
+  // Print: expand collapsed tables.
+  let reopened = [];
+  addEventListener("beforeprint", () => {
+    reopened = [...document.querySelectorAll("details:not([open])")];
+    reopened.forEach((d) => (d.open = true));
+  });
+  addEventListener("afterprint", () => reopened.forEach((d) => (d.open = false)));
+})();
+
+document.addEventListener("DOMContentLoaded", () => {
+  const card = document.getElementById("mass-card");
+  if (typeof window.Chart !== "function") { card.classList.add("no-chart"); document.getElementById("mass-details").open = true; return; }
+
+  const specs = JSON.parse(document.getElementById("spec-data").textContent);
+  const A = specs.rev_a.subsystem_mass_g, B = specs.rev_b.subsystem_mass_g;
+  const names = { frame_arms: "Frame arms", center_plates: "Center plates", standoffs_hardware: "Standoffs & hardware",
+    camera_cage: "Camera cage", battery_tray: "Battery tray", landing_skids: "Landing skids", vibration_dampers: "Vibration dampers" };
+  const keys = Object.keys(names);
+  const saved = keys.map((k) => +(A[k] - B[k]).toFixed(1));
+  const totalSaved = saved.reduce((s, v) => s + v, 0);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  let mode = "compare";
+
+  function datasets() {
+    if (mode === "saved") return [{ label: "Mass saved by Rev B (g)", data: saved, backgroundColor: css("--accent"), borderRadius: 4, barPercentage: 0.6 }];
+    return [
+      { label: "Rev A · KF-04A", data: keys.map((k) => A[k]), backgroundColor: css("--base"), borderRadius: 4, barPercentage: 0.85, categoryPercentage: 0.75 },
+      { label: "Rev B · KF-04B", data: keys.map((k) => B[k]), backgroundColor: css("--accent"), borderRadius: 4, barPercentage: 0.85, categoryPercentage: 0.75 },
+    ];
+  }
+
+  Chart.defaults.font.family = css("--font");
+  const chart = new Chart(document.getElementById("mass-chart"), {
+    type: "bar",
+    data: { labels: keys.map((k) => names[k]), datasets: datasets() },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: reduce.matches ? false : { duration: 450 },
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { position: "top", align: "start", labels: { boxWidth: 12, boxHeight: 12, useBorderRadius: true, borderRadius: 3 } },
+        tooltip: {
+          callbacks: {
+            label(ctx) {
+              const k = keys[ctx.dataIndex], v = ctx.parsed.x;
+              if (mode === "saved") return ` ${v.toFixed(1)} g saved · ${(v / totalSaved * 100).toFixed(1)}% of the 48 g total`;
+              if (ctx.datasetIndex === 1) return ` Rev B: ${v.toFixed(1)} g (${((B[k] / A[k] - 1) * 100).toFixed(1)}% vs Rev A)`;
+              return ` Rev A: ${v.toFixed(1)} g`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: { beginAtZero: true, title: { display: true, text: "grams" } },
+        y: { grid: { display: false } },
+      },
+    },
+  });
+
+  function paint() {
+    const ink = css("--ink"), muted = css("--muted"), line = css("--line");
+    chart.data.datasets = datasets();
+    chart.options.plugins.legend.labels.color = ink;
+    chart.options.plugins.tooltip.backgroundColor = css("--surface");
+    chart.options.plugins.tooltip.titleColor = ink;
+    chart.options.plugins.tooltip.bodyColor = ink;
+    chart.options.plugins.tooltip.borderColor = line;
+    chart.options.plugins.tooltip.borderWidth = 1;
+    for (const ax of ["x", "y"]) {
+      chart.options.scales[ax].ticks = { color: ax === "y" ? ink : muted };
+      chart.options.scales[ax].border = { color: line };
+    }
+    chart.options.scales.x.grid = { color: line };
+    chart.options.scales.x.title.color = muted;
+    chart.update();
+  }
+  paint();
+
+  const title = document.getElementById("mass-chart-title");
+  card.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+    mode = b.dataset.mode;
+    card.querySelectorAll("[data-mode]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    title.textContent = mode === "saved" ? "Mass saved per subsystem, grams" : "Subsystem mass, grams";
+    paint();
+  }));
+  dark.addEventListener("change", paint);
+  reduce.addEventListener("change", () => { chart.options.animation = reduce.matches ? false : { duration: 450 }; });
+});
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const fig = document.getElementById("viewer");
+const canvas = document.getElementById("scene");
+const status = document.getElementById("viewer-status");
+const controlsEls = fig.querySelectorAll("[data-view], [data-toggle]");
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+
+function fallback(message) {
+  fig.dataset.state = "fallback";
+  status.textContent = message;
+  controlsEls.forEach((b) => (b.disabled = true));
+}
+
+function hasWebGL2() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
+  } catch { return false; }
+}
+
+if (!hasWebGL2()) fallback("3D needs WebGL 2. Showing the static render; the model is described alongside.");
+else start();
+
+function start() {
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  } catch {
+    return fallback("3D could not start. Showing the static render; the model is described alongside.");
+  }
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x2a3638, 0.5));
+  const key = new THREE.DirectionalLight(0xffffff, 1.4);
+  key.position.set(2, 3, 1.5);
+  scene.add(key);
+
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.autoRotateSpeed = 1.2;
+
+  const views = { iso: [1, 0.75, 1], top: [0, 1, 0.001], front: [0, 0.12, 1], side: [1, 0.12, 0] };
+  const meshes = [];
+  let radius = 1, currentView = "iso", tween = null;
+
+  function fitDistance() {
+    const vHalf = THREE.MathUtils.degToRad(camera.fov / 2);
+    const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
+    return (radius / Math.sin(Math.min(vHalf, hHalf))) * 0.72;
+  }
+
+  function setView(name, instant) {
+    currentView = name;
+    const to = new THREE.Vector3(...views[name]).normalize();
+    fig.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === name)));
+    controls.target.set(0, 0, 0);
+    if (instant || reduce.matches) {
+      camera.position.copy(to.multiplyScalar(fitDistance()));
+      tween = null;
+    } else {
+      tween = { from: camera.position.clone(), to, t: 0 };
+    }
+    controls.update();
+  }
+
+  function setSpin(on) {
+    controls.autoRotate = on;
+    fig.querySelector('[data-toggle="spin"]').setAttribute("aria-pressed", String(on));
+  }
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(resize).observe(canvas);
+
+  const tick = () => {
+    if (tween) {
+      tween.t = Math.min(1, tween.t + 0.045);
+      const e = 1 - Math.pow(1 - tween.t, 3);
+      const dist = THREE.MathUtils.lerp(tween.from.length(), fitDistance(), e);
+      const dir = tween.from.clone().normalize().lerp(tween.to, e).normalize();
+      camera.position.copy(dir.multiplyScalar(dist));
+      if (tween.t >= 1) tween = null;
+    }
+    controls.update();
+    renderer.render(scene, camera);
+  };
+
+  controls.addEventListener("start", () => { tween = null; });
+
+  fig.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+  fig.querySelector('[data-toggle="wire"]').addEventListener("click", (ev) => {
+    const on = ev.currentTarget.getAttribute("aria-pressed") !== "true";
+    ev.currentTarget.setAttribute("aria-pressed", String(on));
+    meshes.forEach((m) => [].concat(m.material).forEach((mat) => (mat.wireframe = on)));
+  });
+  fig.querySelector('[data-toggle="spin"]').addEventListener("click", () => setSpin(!controls.autoRotate));
+  reduce.addEventListener("change", () => { if (reduce.matches) setSpin(false); });
+
+  new GLTFLoader().load(
+    "assets/drone-frame-v2.glb",
+    (gltf) => {
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      model.position.sub(box.getCenter(new THREE.Vector3()));
+      radius = box.getBoundingSphere(new THREE.Sphere()).radius || 1;
+      camera.near = radius / 100;
+      camera.far = radius * 30;
+      controls.minDistance = radius * 0.6;
+      controls.maxDistance = radius * 6;
+      model.traverse((o) => { if (o.isMesh) meshes.push(o); });
+      scene.add(model);
+      resize();
+      setView(currentView, true);
+      setSpin(!reduce.matches);
+      controlsEls.forEach((b) => (b.disabled = false));
+      fig.dataset.state = "ready";
+      status.textContent = "";
+      new IntersectionObserver(([entry]) => renderer.setAnimationLoop(entry.isIntersecting ? tick : null)).observe(canvas);
+    },
+    (e) => { if (e.lengthComputable) status.textContent = `Loading 3D model… ${Math.round((e.loaded / e.total) * 100)}%`; },
+    () => fallback("The 3D model could not load. Showing the static render; the model is described alongside."),
+  );
+}
+</script>
+</body>
+</html>

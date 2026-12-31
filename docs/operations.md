@@ -1,0 +1,134 @@
+# Look after your instance
+
+- [Upgrade](#upgrade)
+- [Back up](#back-up)
+- [Restore](#restore)
+- [Lost or stolen computer](#lost-or-stolen-computer)
+- [Change the admin passcode](#change-the-admin-passcode)
+- [Remove a person](#remove-a-person)
+- [Shut it down](#shut-it-down)
+
+## Upgrade
+
+Read the [changelog](../CHANGELOG.md) for the new version first. Upgrade the
+server before the CLI and skill.
+
+**Cloudflare**, from the `workers/` folder you deployed from:
+
+1. [Back up](#back-up) the database and both `wrangler.*.toml` files.
+2. Get the new version, using its tag:
+
+   ```bash
+   git fetch --tags
+   git switch --detach v0.4.0
+   npm ci
+   ```
+
+3. Update the tables, then deploy. Keep this order, because new code may need
+   the new tables:
+
+   ```bash
+   npm run d1:migrate:remote
+   npm run deploy:control
+   npm run deploy:content
+   ```
+
+4. Run `waymark doctor` and open an existing page.
+
+Don't run `configure` with `--subdomain` again. Your config files carry over.
+
+**Docker:** follow [the Docker upgrade steps](self-hosting/docker.md#upgrade).
+
+**Each computer**, after the server:
+
+1. [Install the new CLI](join.md#1-install-the-cli).
+2. Run `waymark skill install` again for each client you use.
+
+If you changed files in the installed skill, the refresh stops and names the
+file. Move that folder elsewhere, then run it again.
+
+## Back up
+
+**Cloudflare:**
+
+```bash
+npx wrangler d1 export waymark --remote --output ~/waymark-backup.sql -c wrangler.control.toml
+```
+
+This holds every page and file. Treat it as private. Cloudflare also keeps its
+own history of the database, for 7 days on the free plan and 30 on paid plans.
+
+**Know the limit of this file.** Cloudflare refuses to import a page or file
+larger than about 100 KB from it, so you can't rely on it to rebuild an
+instance. You can still get everything out with SQLite:
+
+```bash
+sqlite3 ~/waymark-copy.db < ~/waymark-backup.sql
+sqlite3 ~/waymark-copy.db "SELECT html FROM pages WHERE id = 'PAGE_ID'" > page.html
+```
+
+Keep the original HTML of any page you can't afford to lose.
+
+**Docker:** follow [the Docker backup steps](self-hosting/docker.md#back-up-and-restore-sqlite).
+
+## Restore
+
+**Cloudflare.** To go back to an earlier moment in the last 7 or 30 days, use
+[Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/):
+
+```bash
+npx wrangler d1 time-travel restore waymark --timestamp=2026-12-29T09:00:00Z -c wrangler.control.toml
+```
+
+This replaces the whole database, so anything published after that moment is
+lost. Export a backup first.
+
+**After any restore, on Cloudflare or Docker,** open `/admin/tokens` and revoke
+again every device you had removed since that moment. A restore brings them
+back with working access. It also brings back deleted pages.
+
+Waymark keeps no history of a page. To undo one bad update without a restore,
+publish your own copy of the file again.
+
+## Lost or stolen computer
+
+1. Open `/admin/tokens` on your control address and sign in.
+2. Find the computer by name and choose **Revoke**. It loses access at once.
+3. From another computer, look for anything created or changed that you don't
+   recognise. In the first list, check `updated_at` as well as the titles:
+
+   ```bash
+   waymark list --limit 0 --json
+   waymark asset list --limit 0
+   ```
+
+If the passcode was saved on that computer, change it too.
+
+## Change the admin passcode
+
+Do this if someone may have seen it.
+
+**Cloudflare:**
+
+```bash
+npx wrangler secret put WAYMARK_ADMIN_PASSCODE -c wrangler.control.toml
+```
+
+**Docker:** change it in `.env`, then run `docker compose up -d`.
+
+The new passcode signs out every owner session and cancels waiting approvals.
+**Approved devices keep working**, so open `/admin/tokens` and revoke any you
+don't recognise.
+
+## Remove a person
+
+Revoke each of their devices at `/admin/tokens`. Their pages stay up until you
+delete them. Waymark doesn't record which device published a page.
+
+## Shut it down
+
+Every shared link stops working, and this can't be undone. Export a backup
+first, and check that you can open pages from it as shown in
+[Back up](#back-up). On Cloudflare, delete the `waymark-content` and `waymark-control` Workers
+and then the `waymark` database in the dashboard. With Docker, stop the
+containers and delete the data folder.

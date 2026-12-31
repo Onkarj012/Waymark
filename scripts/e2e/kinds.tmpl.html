@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report-kinds render check</title>
+<meta name="color-scheme" content="light dark">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.5/dist/cdn.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega@6.4.0/build/vega.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-lite@6.5.0/build/vega-lite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-embed@7.3.0/build/vega-embed.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@4.2.0/plotly.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tabulator-tables@6.7.1/dist/css/tabulator.min.css">
+<script src="https://cdn.jsdelivr.net/npm/tabulator-tables@6.7.1/dist/js/tabulator.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.34.4/dist/cytoscape.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.4.0/dist/model-viewer.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/styles/github-dark.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+<style>.box{height:240px;width:100%} pre{white-space:pre-wrap}</style>
+</head>
+<body>
+<main>
+<h1 class="text-2xl font-bold">Report-kinds render check</h1>
+<p id="tw" class="hidden">tailwind</p>
+<div x-data="{ msg: 'alpine-ok' }"><span id="alp" x-text="msg"></span></div>
+<div class="box"><canvas id="chartjs"></canvas></div>
+<div id="echarts" class="box"></div>
+<div id="plot"></div>
+<div id="d3"></div>
+<div id="vega"></div>
+<div id="plotly" class="box"></div>
+<div id="grid"></div>
+<pre class="mermaid">
+flowchart LR
+  A[Request] --> B{Cached?}
+  B -- yes --> C[Serve]
+</pre>
+<div id="cy" class="box"></div>
+<div id="leaflet" class="box"></div>
+<div id="maplibre" class="box"></div>
+<canvas id="three" style="width:100%;height:240px;display:block"></canvas>
+<model-viewer id="mv" src="ASSET_GLB" alt="triangle" camera-controls style="width:100%;height:240px"></model-viewer>
+<p id="math">$$E = mc^2$$</p>
+<pre><code class="language-go">package main</code></pre>
+<pre id="out">running…</pre>
+</main>
+<script type="module">
+const R = (window.__results = {});
+const done = (k, ok, info = "") => { R[k] = ok ? "pass" : "FAIL " + info; };
+const withTimeout = (p, ms, k) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]).catch((e) => done(k, false, String(e && e.message || e)));
+const run = async (k, fn, ms = 20000) => { try { await withTimeout(Promise.resolve().then(fn), ms, k); if (!(k in R)) done(k, true); } catch (e) { done(k, false, String(e.message || e)); } };
+const errors = []; addEventListener("error", (e) => errors.push(String(e.message || e)));
+await new Promise((r) => (document.readyState === "complete" ? r() : addEventListener("load", r)));
+await new Promise((r) => setTimeout(r, 800));
+const tasks = [
+run("tailwind", () => { if (getComputedStyle(document.getElementById("tw")).display !== "none") throw new Error("hidden not applied"); }),
+run("alpine", () => { if (document.getElementById("alp").textContent !== "alpine-ok") throw new Error("x-text not applied"); }),
+run("chartjs", () => { new Chart(document.getElementById("chartjs"), { type: "line", data: { labels: ["a", "b"], datasets: [{ label: "x", data: [1, 2] }] }, options: { responsive: true, maintainAspectRatio: false } }); if (!Chart.getChart("chartjs")) throw new Error("no chart"); }),
+run("echarts", () => { const c = echarts.init(document.getElementById("echarts")); c.setOption({ xAxis: { type: "category", data: ["Mon", "Tue"] }, yAxis: {}, series: [{ type: "bar", data: [5, 8] }] }); if (c.getOption().series.length !== 1) throw new Error("no series"); }),
+run("observable-plot+json-asset", async () => { const Plot = await import("https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.19/+esm"); const data = await (await fetch("ASSET_JSON")).json(); const el = Plot.plot({ marks: [Plot.dot(data, { x: "weight", y: "height", stroke: "group" })] }); document.getElementById("plot").append(el); if (!el.querySelector("circle")) throw new Error("no dots"); }),
+run("d3", async () => { const d3 = await import("https://cdn.jsdelivr.net/npm/d3@7.9.2/+esm"); d3.select("#d3").append("svg").append("circle").attr("r", 5); if (!document.querySelector("#d3 circle")) throw new Error("no svg"); }),
+run("vega-lite+csv-asset", async () => { const r = await vegaEmbed("#vega", { data: { url: "ASSET_CSV" }, mark: "bar", encoding: { x: { field: "region" }, y: { field: "revenue", type: "quantitative", aggregate: "sum" } } }); await r.view.runAsync(); if (r.view.data("source_0").length === 0) throw new Error("no rows"); }),
+run("plotly", async () => { await Plotly.newPlot("plotly", [{ y: [1, 3, 2] }], {}, { responsive: true }); }),
+run("tabulator+json-asset", () => new Promise((res, rej) => { const t = new Tabulator("#grid", { ajaxURL: "ASSET_ROWS", autoColumns: true, layout: "fitDataStretch", pagination: true, paginationSize: 50 }); t.on("dataLoaded", (d) => (d.length === 120 ? res() : rej(new Error("rows " + d.length)))); t.on("dataLoadError", (e) => rej(new Error("load error"))); })),
+run("duckdb-wasm+csv-asset", async () => { const duckdb = await import("https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm"); const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles()); const workerUrl = URL.createObjectURL(new Blob([`importScripts("${bundle.mainWorker}");`], { type: "text/javascript" })); const db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(), new Worker(workerUrl)); await db.instantiate(bundle.mainModule, bundle.pthreadWorker); URL.revokeObjectURL(workerUrl); const bytes = new Uint8Array(await (await fetch("ASSET_CSV")).arrayBuffer()); await db.registerFileBuffer("sales.csv", bytes); const conn = await db.connect(); const rows = (await conn.query(`SELECT count(*) AS n FROM 'sales.csv'`)).toArray(); if (Number(rows[0].n) !== 20) throw new Error("count " + rows[0].n); }, 60000),
+run("mermaid", async () => { const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.esm.min.mjs"); mermaid.initialize({ startOnLoad: false }); await mermaid.run(); if (!document.querySelector(".mermaid svg")) throw new Error("no svg"); }),
+run("cytoscape", () => { const cy = cytoscape({ container: document.getElementById("cy"), elements: [{ data: { id: "a" } }, { data: { id: "b" } }, { data: { source: "a", target: "b" } }] }); if (cy.nodes().length !== 2) throw new Error("nodes"); }),
+run("leaflet+osm-tiles+geojson-asset", () => new Promise((res, rej) => { const map = L.map("leaflet").setView([51.505, -0.09], 12); const layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", attribution: "OSM" }).addTo(map); let tiles = 0; layer.on("tileload", () => { tiles++; }); layer.on("tileerror", () => rej(new Error("tile error"))); fetch("ASSET_GEOJSON").then((r) => r.json()).then((g) => { L.geoJSON(g).addTo(map); setTimeout(() => (tiles > 0 ? res() : rej(new Error("no tiles loaded"))), 6000); }, rej); })),
+run("maplibre+openfreemap+geojson-asset", () => new Promise((res, rej) => { const map = new maplibregl.Map({ container: "maplibre", style: "https://tiles.openfreemap.org/styles/liberty", center: [-0.09, 51.505], zoom: 11 }); map.on("error", (e) => rej(new Error(String(e.error && e.error.message)))); map.on("load", () => { map.addSource("sites", { type: "geojson", data: "ASSET_GEOJSON" }); map.addLayer({ id: "sites", type: "circle", source: "sites" }); res(); }); }), 30000),
+run("three+gltf-asset", async () => { const THREE = await import("three"); const { OrbitControls } = await import("three/addons/controls/OrbitControls.js"); const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js"); const canvas = document.getElementById("three"); const renderer = new THREE.WebGLRenderer({ canvas }); const scene = new THREE.Scene(); const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 100); new OrbitControls(cam, canvas); const gltf = await new GLTFLoader().loadAsync("ASSET_GLB"); scene.add(gltf.scene); renderer.render(scene, cam); }),
+run("model-viewer+glb-asset", () => new Promise((res, rej) => { customElements.whenDefined("model-viewer").then(() => { const mv = document.getElementById("mv"); if (mv.loaded) return res(); mv.addEventListener("load", res); mv.addEventListener("error", (e) => rej(new Error("model error"))); }); }), 30000),
+run("katex", () => { renderMathInElement(document.body); if (!document.querySelector(".katex")) throw new Error("no katex"); }),
+run("highlightjs", () => { hljs.highlightAll(); if (!document.querySelector("code.hljs")) throw new Error("no hljs"); }),
+run("asset-range-fetch", async () => { const r = await fetch("ASSET_GLB", { headers: { Range: "bytes=0-3" } }); const t = new TextDecoder().decode(await r.arrayBuffer()); if (r.status !== 206 || t !== "glTF") throw new Error(r.status + " " + t); }),
+];
+await Promise.all(tasks);
+R.__errors = errors.slice(0, 10);
+document.getElementById("out").textContent = JSON.stringify(R, null, 2);
+</script>
+</body>
+</html>

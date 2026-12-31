@@ -1,0 +1,76 @@
+{
+  "company": "Talonfield Robotics",
+  "platform": "Kite-4 Micro Survey Quadcopter",
+  "comparison": {
+    "baseline": "KF-04A",
+    "candidate": "KF-04B",
+    "mass_delta_g": -48.0,
+    "mass_delta_pct": -26.1,
+    "first_arm_mode_gain_pct": 59.0,
+    "hover_endurance_gain_min": 5.9,
+    "hover_endurance_gain_pct": 26.2,
+    "bom_cost_delta_usd": -11.4
+  },
+  "rev_a": {
+    "revision": "KF-04A",
+    "label": "Rev A (Baseline Split-Plate)",
+    "material": "3K Twill Carbon Fiber + 6061-T6 Standoffs",
+    "wheelbase_mm": 228,
+    "structural_mass_g": 184.0,
+    "all_up_mass_g": 642.0,
+    "payload_capacity_g": 165.0,
+    "hover_endurance_min": 22.5,
+    "bom_unit_cost_usd": 146.8,
+    "subsystem_mass_g": {
+      "frame_arms": 68.0,
+      "center_plates": 44.0,
+      "standoffs_hardware": 21.0,
+      "camera_cage": 18.5,
+      "battery_tray": 14.0,
+      "landing_skids": 11.5,
+      "vibration_dampers": 7.0
+    },
+    "modal_vibration_hz": {
+      "arm_bending_1st": 78.0,
+      "arm_torsion_1st": 134.0,
+      "center_plate_saddle": 192.0,
+      "camera_cage_pitch": 64.0
+    },
+    "stiffness": {
+      "arm_tip_deflection_mm_at_10n": 2.48,
+      "torsional_rigidity_nm_deg": 1.85,
+      "imu_rms_hover_g": 0.42
+    }
+  },
+  "rev_b": {
+    "revision": "KF-04B",
+    "label": "Rev B (Tapered Truss Monocoque)",
+    "material": "T700 UD/Twill Hybrid Carbon + 7075-T6 Teal Standoffs",
+    "wheelbase_mm": 232,
+    "structural_mass_g": 136.0,
+    "all_up_mass_g": 594.0,
+    "payload_capacity_g": 225.0,
+    "hover_endurance_min": 28.4,
+    "bom_unit_cost_usd": 135.4,
+    "subsystem_mass_g": {
+      "frame_arms": 49.0,
+      "center_plates": 32.5,
+      "standoffs_hardware": 14.0,
+      "camera_cage": 14.5,
+      "battery_tray": 10.5,
+      "landing_skids": 9.0,
+      "vibration_dampers": 6.5
+    },
+    "modal_vibration_hz": {
+      "arm_bending_1st": 124.0,
+      "arm_torsion_1st": 208.0,
+      "center_plate_saddle": 276.0,
+      "camera_cage_pitch": 118.0
+    },
+    "stiffness": {
+      "arm_tip_deflection_mm_at_10n": 1.18,
+      "torsional_rigidity_nm_deg": 3.42,
+      "imu_rms_hover_g": 0.14
+    }
+  }
+}

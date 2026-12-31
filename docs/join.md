@@ -1,0 +1,108 @@
+# Join an instance
+
+Use this when someone already runs Waymark, or when you are adding another
+computer to your own instance. You need the instance's address, such as
+`https://pages.example.com`. You do not need the admin passcode.
+
+## 1. Install the CLI
+
+**macOS and Linux.** This downloads the release, checks it, and installs it in
+`~/.local/bin`:
+
+```bash
+VERSION=0.4.0
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+BASE=https://github.com/Onkarj012/Waymark/releases/download/v$VERSION
+FILE=waymark_${VERSION}_${OS}_${ARCH}.tar.gz
+
+cd "$(mktemp -d)"
+curl -fsSLO "$BASE/$FILE"
+curl -fsSLO "$BASE/SHA256SUMS"
+mkdir -p ~/.local/bin
+grep " $FILE\$" SHA256SUMS | shasum -a 256 -c - &&
+  tar -xzf "$FILE" -C ~/.local/bin ./waymark
+```
+
+The check prints `OK`, and nothing is installed if it fails. If your system has
+no `shasum`, use `sha256sum -c -` in its place.
+
+**Windows.** Download the `.zip` from the
+[releases page](https://github.com/Onkarj012/Waymark/releases). Windows builds
+have not been tested on Windows yet.
+
+**With Go 1.25 or newer:**
+
+```bash
+go install github.com/Onkarj012/Waymark/cmd/waymark@v0.4.0
+```
+
+Check that it works:
+
+```bash
+waymark version
+```
+
+If the command is not found, add `~/.local/bin` to your `PATH`. With
+`go install`, add `$(go env GOPATH)/bin`.
+
+To also check that GitHub built the file from this repository, run
+`gh attestation verify "$FILE" -R Onkarj012/Waymark`.
+
+## 2. Ask to be approved
+
+```bash
+waymark login --server https://pages.example.com --device-name "Asha's laptop"
+```
+
+This prints a link and a short code. Send both to the owner. The owner opens
+the link, signs in, checks the name and code, and approves. The code lasts ten
+minutes.
+
+Add `--read-only` if this computer should list and download pages but never
+change them.
+
+## 3. Check it
+
+```bash
+waymark status
+waymark doctor
+```
+
+`status` should say `authenticated`. Access lasts 90 days unless the owner chose
+another length. Run `login` again when it ends.
+
+## 4. Add the agent skill
+
+Skip this if you don't use an AI agent. Run the line for your client:
+
+```bash
+waymark skill install --client claude
+waymark skill install --client codex
+```
+
+## Good to know
+
+- Your access lets you change or delete **every** page on the instance, unless
+  you joined with `--read-only`.
+- The CLI saves your access in `~/.config/waymark/config.json`. Don't copy that
+  file to another computer. Run `login` there instead.
+- `waymark logout` ends this computer's access and removes the file.
+- To switch to another instance, run `login` with its address.
+
+## Use it in CI
+
+Give CI its own access, so you can remove it without touching your computer's.
+This example uses GitHub Actions and never prints the token:
+
+```bash
+export WAYMARK_CONFIG_DIR=$(mktemp -d)
+waymark login --server https://pages.example.com --device-name "CI, my-repo"
+jq -r .token "$WAYMARK_CONFIG_DIR/config.json" | gh secret set WAYMARK_TOKEN
+rm -r "$WAYMARK_CONFIG_DIR"
+unset WAYMARK_CONFIG_DIR
+```
+
+In the workflow, pass that secret as `WAYMARK_TOKEN` and set `WAYMARK_URL` to
+the instance's control address. Replace the token before it expires. Never put
+the admin passcode in CI.

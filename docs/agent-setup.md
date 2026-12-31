@@ -1,0 +1,59 @@
+# Agent setup
+
+For an AI agent asked to set up Waymark from this repository. The guides below
+hold the commands. This page says which one to follow, what only the owner may
+do, and when you are finished.
+
+## 1. Pick the path
+
+Ask the user which applies, unless they already said. Ask one question at a
+time.
+
+| Situation | Follow |
+|---|---|
+| An instance exists and this computer needs access | [Join an instance](join.md) |
+| No instance yet | [Run on Cloudflare](self-hosting/cloudflare-workers.md). It is free and needs no domain |
+| No instance yet, and the user wants their own server | [Run with Docker](self-hosting/docker.md) |
+| An instance exists and its address should change | [Choose and change your domain](domains.md) |
+| An instance exists and needs an upgrade | [Look after your instance](operations.md#upgrade) |
+
+For a new Cloudflare instance, ask whether they want their own domain before
+running `configure`. Default to the free addresses.
+
+## 2. Leave these to the owner
+
+- **The admin passcode.** The owner creates it, stores it, and types it at the
+  `wrangler secret put` prompt and in the browser. Never ask for it, and never
+  run the command that generates it, because its output would reach you.
+- **Browser approvals**, both `wrangler login` and `waymark login`. Give the
+  owner the link and wait. Both commands print a link and then keep running, so
+  start them in the background, read the link from the output, and leave them
+  running until the owner approves.
+- **Permission.** Get a yes before you create Cloudflare resources, deploy,
+  change a domain, or publish a page.
+
+## 3. Protect what is there
+
+- Before changing an existing checkout, run `git status --short --branch` and
+  keep any local changes.
+- Keep existing `workers/wrangler.control.toml` and `wrangler.content.toml`.
+  They describe a live instance. To change addresses, run `configure` with
+  `--dry-run --json` first and show the result. Use `--force` only when the
+  owner asks to replace the files.
+- Keep the two addresses separate.
+- Never print the contents of `~/.config/waymark/config.json`.
+
+## 4. Finish
+
+Setup is complete when all of these are true:
+
+- `waymark status` says `authenticated` and shows the expected scopes.
+- `waymark doctor` reports no failures.
+- For a new or changed instance, `/healthz` returns 200 on both addresses, and
+  `/api/pages` on the pages address returns 421.
+- For a new instance, a one-day test page opens in a browser, after the owner
+  approves publishing it.
+- For a changed domain, an old page link lands on the new address.
+
+Report the instance address, device name, scopes, and test page link. Leave out
+tokens and the passcode.

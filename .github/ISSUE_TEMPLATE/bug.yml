@@ -1,0 +1,50 @@
+name: Something is broken
+description: Report a bug or a setup step that didn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Fix problems](https://github.com/Onkarj012/Waymark/blob/main/docs/troubleshooting.md) covers the common ones.
+        **Don't include tokens, the admin passcode, or page links you want to keep private.** Report security problems [privately](https://github.com/Onkarj012/Waymark/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the exact error, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      placeholder: |
+        1. Run ...
+        2. Open ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `waymark version` prints.
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Where does the server run?
+      options: [Cloudflare, Docker, Local development, I don't know]
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Your operating system
+      placeholder: macOS 27, Ubuntu 26.04, Windows 11
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `waymark doctor`
+      description: Remove any address you want to keep private.
+      render: text

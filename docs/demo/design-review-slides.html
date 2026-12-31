@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kite-4 Rev B Design Review — Slides</title>
+<meta name="description" content="Seven-slide companion deck for the Talonfield Robotics Kite-4 Airframe Rev B (KF-04B) design review: mass, modal vibration, test evidence and production readiness. Sample data.">
+<meta property="og:title" content="Kite-4 Airframe Rev B (KF-04B) Design Review — Slides">
+<meta property="og:description" content="KF-04B vs KF-04A: 136 g structure (−26.1%), 124 Hz first arm mode (+59%), 28.4 min hover, −$11.40 BOM. Sample data.">
+<meta property="og:image" content="assets/drone-poster.webp">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.2/dist/reveal.css">
+<style>
+  :root {
+    --bg: #0b1117;
+    --panel: #121b24;
+    --line: #22303c;
+    --ink: #e8eef2;
+    --muted: #8fa1ae;
+    --rev-a: #7d8b96;
+    --rev-b: #2ec4b6;
+    --rev-b-soft: rgba(46, 196, 182, 0.14);
+    --warn: #f2a541;
+    --warn-soft: rgba(242, 165, 65, 0.14);
+    --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  html, body { background: var(--bg); color: var(--ink); }
+  .reveal-viewport { background: var(--bg); }
+
+  .reveal { font-family: var(--sans); font-size: 30px; font-weight: 400; color: var(--ink); line-height: 1.35; }
+  .reveal .slides { text-align: left; }
+  .reveal .slides section { padding: 0; }
+  .reveal h1, .reveal h2, .reveal h3 { font-family: var(--sans); color: var(--ink); letter-spacing: -0.02em; text-transform: none; margin: 0 0 0.4em; font-weight: 700; line-height: 1.1; }
+  .reveal h1 { font-size: 2.05em; }
+  .reveal h2 { font-size: 1.45em; }
+  .reveal h3 { font-size: 0.8em; font-weight: 600; }
+  .reveal p { margin: 0 0 0.6em; }
+  .reveal a { color: var(--rev-b); text-decoration: none; border-bottom: 1px solid rgba(46,196,182,.4); }
+  .reveal a:hover, .reveal a:focus-visible { color: #6fe3d8; border-bottom-color: #6fe3d8; }
+  .reveal a:focus-visible { outline: 2px solid var(--rev-b); outline-offset: 3px; border-radius: 2px; }
+  .reveal .controls { color: var(--rev-b); }
+  .reveal .progress { color: var(--rev-b); height: 4px; }
+  .reveal .slide-number { background: transparent; color: var(--muted); font-family: var(--mono); font-size: 14px; }
+
+  .kicker { font-family: var(--mono); font-size: 0.5em; letter-spacing: 0.12em; text-transform: uppercase; color: var(--rev-b); margin-bottom: 0.7em; }
+  .sub { color: var(--muted); font-size: 0.72em; }
+  .num { font-variant-numeric: tabular-nums; }
+  .a { color: var(--rev-a); }
+  .b { color: var(--rev-b); }
+  .pill { display: inline-block; font-family: var(--mono); font-size: 0.45em; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; padding: 0.35em 0.9em; border-radius: 999px; border: 1px solid var(--warn); color: var(--warn); background: var(--warn-soft); vertical-align: middle; }
+  .legend { display: flex; gap: 1.2em; font-size: 0.5em; color: var(--muted); margin: 0 0 0.9em; }
+  .legend span::before { content: ""; display: inline-block; width: 0.9em; height: 0.9em; border-radius: 3px; margin-right: 0.45em; vertical-align: -0.1em; background: currentColor; }
+  .legend .la { color: var(--rev-a); } .legend .lb { color: var(--rev-b); }
+  .legend .lw { color: var(--warn); }
+
+  /* 1 · Title */
+  .title-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; }
+  .title-grid h1 { margin-top: 0.5em; }
+  .title-grid .versus { font-family: var(--mono); font-size: 0.8em; margin: 0.2em 0 0.8em; }
+  .title-grid .versus .vs { color: var(--muted); margin: 0 0.4em; }
+  .poster { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); display: block; }
+
+  /* 2 · Verdict */
+  .verdict { display: flex; align-items: center; gap: 0.7em; padding: 0.55em 0.8em; border-radius: 12px; background: var(--rev-b-soft); border: 1px solid rgba(46,196,182,.45); font-size: 0.72em; margin-bottom: 1em; }
+  .verdict strong { color: var(--rev-b); }
+  .verdict .check { flex: none; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--rev-b); color: var(--bg); display: grid; place-items: center; font-weight: 800; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 18px; }
+  .kpi .label { font-size: 0.46em; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--mono); }
+  .kpi .value { font-size: 1.5em; font-weight: 700; letter-spacing: -0.03em; margin: 0.15em 0 0.1em; }
+  .kpi .value small { font-size: 0.45em; font-weight: 500; color: var(--muted); margin-left: 0.15em; }
+  .kpi .delta { font-size: 0.55em; font-weight: 600; color: var(--rev-b); }
+  .kpi .from { font-size: 0.46em; color: var(--muted); margin-top: 0.35em; }
+
+  /* 3 · Mass bars */
+  .mass { display: grid; grid-template-columns: 200px 1fr 110px; column-gap: 18px; row-gap: 9px; align-items: center; font-size: 0.5em; }
+  .mass .name { color: var(--ink); }
+  .mass .bars { display: grid; row-gap: 4px; }
+  .mass .bar { height: 13px; border-radius: 0 4px 4px 0; position: relative; }
+  .mass .bar.ra { background: var(--rev-a); opacity: 0.55; }
+  .mass .bar.rb { background: var(--rev-b); }
+  .mass .vals { font-family: var(--mono); text-align: right; line-height: 1.25; }
+  .mass .vals .d { color: var(--rev-b); }
+  .mass .total { border-top: 1px solid var(--line); padding-top: 10px; font-weight: 700; font-size: 1.1em; }
+  .mass .total.vals { font-size: 1.1em; }
+  .caption { font-size: 0.48em; color: var(--muted); margin-top: 1em; }
+
+  /* 4 · Modal */
+  .modal-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 28px; align-items: start; }
+  .freq { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px 10px; }
+  .freq svg { width: 100%; height: auto; display: block; }
+  .freq text { font-family: var(--sans); fill: var(--muted); }
+  .stat-stack { display: grid; gap: 14px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; }
+  .stat .label { font-size: 0.44em; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-family: var(--mono); }
+  .stat .row { font-family: var(--mono); font-size: 0.78em; margin-top: 0.15em; }
+  .stat .row .arrow { color: var(--muted); margin: 0 0.3em; }
+  .stat .delta { font-size: 0.5em; color: var(--rev-b); font-weight: 600; }
+
+  /* 5 · Video */
+  .video-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 28px; align-items: start; }
+  .video-grid video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; border: 1px solid var(--line); background: #000; display: block; }
+  .beats { list-style: none; margin: 0; padding: 0; font-size: 0.5em; display: grid; gap: 14px; }
+  .beats li { border-left: 3px solid var(--rev-b); padding: 2px 0 2px 14px; }
+  .beats .t { font-family: var(--mono); color: var(--rev-b); display: block; font-size: 0.9em; margin-bottom: 2px; }
+
+  /* 6 · Checklist */
+  .check-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .check-col h3 { font-family: var(--mono); font-size: 0.48em; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.7em; }
+  .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .checks li { display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 0.5em; }
+  .checks .mark { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+  .checks .done .mark { background: var(--rev-b); color: var(--bg); }
+  .checks .open .mark { border: 2px solid var(--warn); color: var(--warn); }
+  .checks .open { border-color: rgba(242,165,65,.35); }
+  .checks strong { display: block; font-weight: 600; }
+  .checks .note { color: var(--muted); font-size: 0.9em; }
+
+  /* 7 · Links & prompt */
+  .links-grid { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 32px; align-items: start; }
+  .link-card { display: block; background: var(--panel); border: 1px solid var(--line) !important; border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; color: var(--ink) !important; }
+  .link-card:hover, .link-card:focus-visible { border-color: var(--rev-b) !important; }
+  .link-card .t { font-weight: 700; font-size: 0.7em; }
+  .link-card .t span { color: var(--rev-b); }
+  .link-card .d { color: var(--muted); font-size: 0.48em; margin-top: 0.3em; }
+  .prompt { background: #070c10; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; font-family: var(--mono); font-size: 0.4em; line-height: 1.55; color: #c3d0d9; white-space: pre-wrap; margin: 0; }
+  .prompt-label { font-family: var(--mono); font-size: 0.44em; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.6em; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reveal .slides section, .reveal .slides section * { transition: none !important; animation: none !important; }
+  }
+  @media print {
+    .reveal video { display: none; }
+    .reveal .print-only { display: block !important; }
+  }
+  .print-only { display: none; }
+</style>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+  <!-- 1 · Title -->
+  <section aria-label="Title">
+    <div class="title-grid">
+      <div>
+        <span class="pill">Sample data</span>
+        <h1>Kite-4 Airframe Rev B Design Review</h1>
+        <p class="versus"><span class="b">KF-04B</span><span class="vs">vs</span><span class="a">KF-04A</span></p>
+        <p class="sub">Talonfield Robotics · Kite-4 Micro Survey Quadcopter<br>Tapered truss monocoque vs baseline split-plate</p>
+      </div>
+      <img class="poster" src="assets/drone-poster.webp" width="960" height="540" alt="Kite-4 quadcopter airframe render, Rev B tapered truss frame with teal standoffs">
+    </div>
+    <aside class="notes">This is the short companion to the full interactive report. Everything here is synthetic sample data for a fictional company. We are comparing the Rev B candidate, KF-04B, against the shipping Rev A baseline, KF-04A.</aside>
+  </section>
+
+  <!-- 2 · Verdict -->
+  <section aria-label="Sign-off verdict and headline numbers">
+    <p class="kicker">Sign-off verdict</p>
+    <h2>Rev B is lighter, stiffer and cheaper</h2>
+    <div class="verdict"><span class="check" aria-hidden="true">✓</span><span><strong>Recommend approving KF-04B</strong> for the pilot lot. It beats Rev A on every measured metric.</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="label">Structural mass</div><div class="value num">136<small>g</small></div><div class="delta num">−26.1%</div><div class="from num">from 184.0 g</div></div>
+      <div class="kpi"><div class="label">1st arm mode</div><div class="value num">124<small>Hz</small></div><div class="delta num">+59%</div><div class="from num">from 78 Hz</div></div>
+      <div class="kpi"><div class="label">Hover endurance</div><div class="value num">28.4<small>min</small></div><div class="delta num">+5.9 min</div><div class="from num">from 22.5 min</div></div>
+      <div class="kpi"><div class="label">BOM unit cost</div><div class="value num">−$11.40</div><div class="delta num">$135.40</div><div class="from num">from $146.80</div></div>
+    </div>
+    <aside class="notes">Four numbers to remember. Structure drops 48 grams, a 26.1 percent cut. The first arm bending mode rises 59 percent, from 78 to 124 hertz. Hover endurance gains 5.9 minutes, about 26 percent. And the BOM gets cheaper by 11 dollars 40 per unit. The ask today is approval for the pilot lot.</aside>
+  </section>
+
+  <!-- 3 · Mass -->
+  <section aria-label="Structural mass breakdown">
+    <p class="kicker">Structural mass</p>
+    <h2>48 g out, spread across all seven subsystems</h2>
+    <div class="legend"><span class="la">Rev A · KF-04A</span><span class="lb">Rev B · KF-04B</span></div>
+    <div class="mass" role="table" aria-label="Subsystem mass in grams, Rev A versus Rev B">
+      <!-- bar widths are % of 68.0 g (largest subsystem) -->
+      <div class="name" role="rowheader">Frame arms</div>
+      <div class="bars" aria-hidden="true"><div class="bar ra" style="width:100%"></div><div class="bar rb" style="width:72.1%"></div></div>
+      <div class="vals" role="cell">68.0 → 49.0<br><span class="d">−19.0</span></div>
+
+      <div class="name" role="rowheader">Center plates</div>
+      <div class="bars" aria-hidden="true"><div class="bar ra" style="width:64.7%"></div><div class="bar rb" style="width:47.8%"></div></div>
+      <div class="vals" role="cell">44.0 → 32.5<br><span class="d">−11.5</span></div>
+
+      <div class="name" role="rowheader">Standoffs &amp; hardware</div>
+      <div class="bars" aria-hidden="true"><div class="bar ra" style="width:30.9%"></div><div class="bar rb" style="width:20.6%"></div></div>
+      <div class="vals" role="cell">21.0 → 14.0<br><span class="d">−7.0</span></div>
+
+      <div class="name" role="rowheader">Camera cage</div>
+      <div class="bars" aria-hidden="true"><div class="bar ra" style="width:27.2%"></div><div class="bar rb" style="width:21.3%"></div></div>
+      <div class="vals" role="cell">18.5 → 14.5<br><span class="d">−4.0</span></div>
+
+      <div class="name" role="rowheader">Battery tray</div>
+      <div class="bars" aria-hidden="true"><div class="bar ra" style="width:20.6%"></div><div class="bar rb" style="width:15.4%"></div></div>
+      <div class="vals" role="cell">14.0 → 10.5<br><span class="d">−3.5</span></div>
+
+      <div class="name" role="rowheader">Landing skids</div>
+      <div class="bars" aria-hidden="true"><div class="bar ra" style="width:16.9%"></div><div class="bar rb" style="width:13.2%"></div></div>
+      <div class="vals" role="cell">11.5 → 9.0<br><span class="d">−2.5</span></div>
+
+      <div class="name" role="rowheader">Vibration dampers</div>
+      <div class="bars" aria-hidden="true"><div class="bar ra" style="width:10.3%"></div><div class="bar rb" style="width:9.6%"></div></div>
+      <div class="vals" role="cell">7.0 → 6.5<br><span class="d">−0.5</span></div>
+
+      <div class="name total" role="rowheader">Total structure</div>
+      <div class="total" aria-hidden="true"></div>
+      <div class="vals total" role="cell">184.0 → 136.0<br><span class="d">−48.0 g</span></div>
+    </div>
+    <p class="caption">Arms and center plates account for 30.5 g of the 48 g saved. All-up mass falls from 642 g to 594 g.</p>
+    <aside class="notes">The saving is broad, not one lucky part. Arms and center plates carry most of it, 30.5 of the 48 grams, from the tapered truss and the T700 hybrid layup. Even standoffs drop 7 grams with the switch to 7075 aluminium.</aside>
+  </section>
+
+  <!-- 4 · Modal -->
+  <section aria-label="Modal vibration and stiffness">
+    <p class="kicker">Modal vibration &amp; stiffness</p>
+    <h2>First arm mode now clears the 85 Hz motor harmonic</h2>
+    <div class="modal-grid">
+      <figure class="freq" style="margin:0">
+        <div class="legend" style="margin-bottom:.4em"><span class="la">Rev A</span><span class="lb">Rev B</span><span class="lw">85 Hz motor harmonic</span></div>
+        <svg viewBox="0 0 560 300" role="img" aria-label="Modal frequencies. Arm bending 78 to 124 hertz. Arm torsion 134 to 208. Center plate saddle 192 to 276. Camera cage pitch 64 to 118. Rev A arm bending and camera cage modes sit below the 85 hertz motor harmonic; all Rev B modes sit above it.">
+          <!-- x = 150 + f * 1.3 (0–300 Hz → 150–540) -->
+          <g stroke="#22303c" stroke-width="1">
+            <line x1="150" y1="20" x2="150" y2="262"/><line x1="280" y1="20" x2="280" y2="262"/><line x1="410" y1="20" x2="410" y2="262"/><line x1="540" y1="20" x2="540" y2="262"/>
+          </g>
+          <g font-size="13" text-anchor="middle"><text x="150" y="284">0</text><text x="280" y="284">100</text><text x="410" y="284">200</text><text x="540" y="284">300 Hz</text></g>
+          <rect x="260.5" y="20" width="0" height="242"/>
+          <line x1="260.5" y1="14" x2="260.5" y2="262" stroke="#f2a541" stroke-width="2.5" stroke-dasharray="6 5"/>
+          <g font-size="15" text-anchor="end" style="fill:#e8eef2">
+            <text x="136" y="61">Arm bending</text><text x="136" y="121">Arm torsion</text><text x="136" y="181">Plate saddle</text><text x="136" y="241">Camera cage</text>
+          </g>
+          <g stroke="#2ec4b6" stroke-width="2" opacity="0.6">
+            <line x1="251.4" y1="56" x2="311.2" y2="56"/><line x1="324.2" y1="116" x2="420.4" y2="116"/><line x1="399.6" y1="176" x2="508.8" y2="176"/><line x1="233.2" y1="236" x2="303.4" y2="236"/>
+          </g>
+          <g fill="#7d8b96"><circle cx="251.4" cy="56" r="8"/><circle cx="324.2" cy="116" r="8"/><circle cx="399.6" cy="176" r="8"/><circle cx="233.2" cy="236" r="8"/></g>
+          <g fill="#2ec4b6"><circle cx="311.2" cy="56" r="9"/><circle cx="420.4" cy="116" r="9"/><circle cx="508.8" cy="176" r="9"/><circle cx="303.4" cy="236" r="9"/></g>
+          <g font-size="12.5" text-anchor="middle" style="font-family:ui-monospace,Menlo,monospace">
+            <text x="251.4" y="40">78</text><text x="311.2" y="40" style="fill:#2ec4b6">124</text>
+            <text x="324.2" y="100">134</text><text x="420.4" y="100" style="fill:#2ec4b6">208</text>
+            <text x="399.6" y="160">192</text><text x="508.8" y="160" style="fill:#2ec4b6">276</text>
+            <text x="233.2" y="220">64</text><text x="303.4" y="220" style="fill:#2ec4b6">118</text>
+          </g>
+        </svg>
+      </figure>
+      <div class="stat-stack">
+        <div class="stat"><div class="label">IMU RMS at hover</div><div class="row num"><span class="a">0.42 g</span><span class="arrow">→</span><span class="b">0.14 g</span></div><div class="delta">−66.7%</div></div>
+        <div class="stat"><div class="label">Arm tip deflection @ 10 N</div><div class="row num"><span class="a">2.48 mm</span><span class="arrow">→</span><span class="b">1.18 mm</span></div><div class="delta">−52.4%</div></div>
+        <div class="stat"><div class="label">Torsional rigidity</div><div class="row num"><span class="a">1.85</span><span class="arrow">→</span><span class="b">3.42 N·m/°</span></div><div class="delta">+84.9%</div></div>
+      </div>
+    </div>
+    <aside class="notes">This is the slide that matters most for flight quality. Rev A's first arm bending mode, at 78 hertz, sits just under the 85 hertz motor harmonic, and the camera cage pitch mode at 64 is below it too. Rev B moves every mode above the harmonic: arm bending to 124. The result shows up at the IMU: hover vibration drops two thirds, from 0.42 g to 0.14 g. Tip deflection halves and torsional rigidity nearly doubles.</aside>
+  </section>
+
+  <!-- 5 · Video -->
+  <section aria-label="Bench and hover test evidence">
+    <p class="kicker">Bench &amp; hover test evidence</p>
+    <h2>Rev B holds a steady horizon under gusts</h2>
+    <div class="video-grid">
+      <div>
+        <video controls preload="metadata" poster="assets/drone-poster.webp" width="960" height="540" aria-label="Six-second side-by-side hover test, Rev A versus Rev B, with captions">
+          <source src="assets/drone-test-flight.webm" type="video/webm">
+          <track kind="captions" src="assets/drone-test-flight.vtt" srclang="en" label="English" default>
+          <img src="assets/drone-poster.webp" width="960" height="540" alt="Kite-4 airframe poster frame">
+        </video>
+        <img class="poster print-only" src="assets/drone-poster.webp" width="960" height="540" alt="Hover test poster frame">
+      </div>
+      <ol class="beats">
+        <li><span class="t">0:00 · Spin-up</span>Rev A shows its 78 Hz arm resonance (0.42 g IMU RMS). Rev B stays at 0.14 g.</li>
+        <li><span class="t">0:02 · Gust</span>Rev A's horizon swings ±3.2° with visible tip flex. Rev B damps it within one cycle.</li>
+        <li><span class="t">0:04 · Steady state</span>Rev B runs 740 RPM lower, which extends hover to 28.4 min.</li>
+      </ol>
+    </div>
+    <aside class="notes">A six-second clip with captions. Watch the gust at two seconds: Rev A's horizon oscillates by 3.2 degrees while Rev B settles within one cycle. At steady state Rev B needs 740 fewer RPM to hover, which is where the extra endurance comes from.</aside>
+  </section>
+
+  <!-- 6 · Readiness -->
+  <section aria-label="Production readiness and risk checklist">
+    <p class="kicker">Production readiness</p>
+    <h2>Measured gains are in. Three fit checks gate the pilot lot.</h2>
+    <div class="check-grid">
+      <div class="check-col">
+        <h3>Evidence in hand</h3>
+        <ul class="checks">
+          <li class="done"><span class="mark" aria-hidden="true">✓</span><span><strong>Mass, modes and stiffness</strong><span class="note">All four modes above 85 Hz; IMU RMS −66.7%.</span></span></li>
+          <li class="done"><span class="mark" aria-hidden="true">✓</span><span><strong>Payload and endurance</strong><span class="note">Payload 165 g → 225 g; hover 22.5 → 28.4 min.</span></span></li>
+          <li class="done"><span class="mark" aria-hidden="true">✓</span><span><strong>Cost</strong><span class="note">BOM $146.80 → $135.40 per unit.</span></span></li>
+        </ul>
+      </div>
+      <div class="check-col">
+        <h3>Confirm before pilot lot</h3>
+        <ul class="checks">
+          <li class="open"><span class="mark" aria-hidden="true">!</span><span><strong>Drop-in 1806 motor &amp; 4S 1300 mAh pack</strong><span class="note">Mounts and tray carry over; wheelbase grows 228 → 232 mm.</span></span></li>
+          <li class="open"><span class="mark" aria-hidden="true">!</span><span><strong>T700 UD/Twill hybrid layup tooling</strong><span class="note">Replaces 3K twill; 7075-T6 standoffs replace 6061-T6.</span></span></li>
+          <li class="open"><span class="mark" aria-hidden="true">!</span><span><strong>Pilot lot sign-off</strong><span class="note">Decision requested in this review.</span></span></li>
+        </ul>
+      </div>
+    </div>
+    <aside class="notes">Left column is what the data already shows. Right column is what still needs a yes before we cut the pilot lot: confirm the 1806 motors and the 4S 1300 milliamp-hour pack drop in, given the 4 millimetre larger wheelbase; confirm the new T700 hybrid layup tooling; and then sign off.</aside>
+  </section>
+
+  <!-- 7 · Links & prompt -->
+  <section aria-label="Links and the prompt that produced this deck">
+    <p class="kicker">Go deeper</p>
+    <h2>Links &amp; prompt</h2>
+    <div class="links-grid">
+      <div>
+        <a class="link-card" href="design-review.html"><div class="t">Full design review <span>→</span></div><div class="d">Interactive 3D frame model, full spec comparison, weight chart and test clip.</div></a>
+        <a class="link-card" href="index.html"><div class="t"><span>←</span> Back to the demo index</div><div class="d">All Waymark showcase reports.</div></a>
+        <p class="sub" style="font-size:.46em">Press <kbd>S</kbd> for speaker notes. Add <code>?print-pdf</code> to the URL to export a PDF.</p>
+      </div>
+      <div>
+        <div class="prompt-label">The prompt that produced this deck</div>
+<pre class="prompt">Build a crisp Reveal.js companion slide deck for the
+Kite-4 hardware design review. Use reveal.js@6.0.2.
+7 concise, executive-ready slides for Talonfield
+Robotics, Kite-4 Airframe Rev B (KF-04B) Design
+Review, facts strictly from drone-specs.json: title
+with a "Sample data" badge; sign-off verdict and
+headline numbers; structural mass breakdown; modal
+vibration and stiffness; bench and hover test video
+with captions; production readiness and risk
+checklist; links and prompt, with speaker notes.
+Under 1,000,000 bytes. Works at 390 px and 1280 px,
+respects prefers-reduced-motion.</pre>
+      </div>
+    </div>
+    <aside class="notes">For the full picture, open the interactive design review with the 3D frame. This deck was written by an agent from the prompt on the right, using only the sample spec file.</aside>
+  </section>
+
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@6.0.2/dist/reveal.js"></script>
+<script>
+  Reveal.initialize({ hash: true, slideNumber: true, transition: "fade" });
+</script>
+</body>
+</html>

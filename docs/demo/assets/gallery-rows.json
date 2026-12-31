@@ -1,0 +1,842 @@
+[
+  {
+    "sku": "KNT-1040",
+    "region": "Northwind",
+    "units": 174,
+    "revenue_usd": 12528,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1047",
+    "region": "Harborline",
+    "units": 364,
+    "revenue_usd": 53872,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "MRC-1054",
+    "region": "Northwind",
+    "units": 105,
+    "revenue_usd": 7560,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "PLD-1061",
+    "region": "Highland",
+    "units": 344,
+    "revenue_usd": 18920,
+    "status": "In Stock"
+  },
+  {
+    "sku": "TRN-1068",
+    "region": "Meridian",
+    "units": 61,
+    "revenue_usd": 2318,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1075",
+    "region": "Northwind",
+    "units": 242,
+    "revenue_usd": 5808,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1082",
+    "region": "Highland",
+    "units": 243,
+    "revenue_usd": 27945,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1089",
+    "region": "Meridian",
+    "units": 0,
+    "revenue_usd": 1815,
+    "status": "Backorder"
+  },
+  {
+    "sku": "MRC-1096",
+    "region": "Northwind",
+    "units": 0,
+    "revenue_usd": 3879,
+    "status": "Backorder"
+  },
+  {
+    "sku": "PLD-1103",
+    "region": "Meridian",
+    "units": 399,
+    "revenue_usd": 59052,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "TRN-1110",
+    "region": "Northwind",
+    "units": 14,
+    "revenue_usd": 770,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1117",
+    "region": "Highland",
+    "units": 380,
+    "revenue_usd": 14440,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "KNT-1124",
+    "region": "Harborline",
+    "units": 313,
+    "revenue_usd": 11894,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "VLT-1131",
+    "region": "Meridian",
+    "units": 225,
+    "revenue_usd": 33300,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1138",
+    "region": "Meridian",
+    "units": 413,
+    "revenue_usd": 47495,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1145",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 2399,
+    "status": "Backorder"
+  },
+  {
+    "sku": "TRN-1152",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 2340,
+    "status": "Backorder"
+  },
+  {
+    "sku": "SLV-1159",
+    "region": "Harborline",
+    "units": 211,
+    "revenue_usd": 5064,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1166",
+    "region": "Highland",
+    "units": 342,
+    "revenue_usd": 18810,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1173",
+    "region": "Meridian",
+    "units": 273,
+    "revenue_usd": 19656,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1180",
+    "region": "Highland",
+    "units": 167,
+    "revenue_usd": 12024,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "PLD-1187",
+    "region": "Meridian",
+    "units": 266,
+    "revenue_usd": 19152,
+    "status": "In Stock"
+  },
+  {
+    "sku": "TRN-1194",
+    "region": "Meridian",
+    "units": 314,
+    "revenue_usd": 36110,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1201",
+    "region": "Northwind",
+    "units": 331,
+    "revenue_usd": 18205,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "KNT-1208",
+    "region": "Meridian",
+    "units": 0,
+    "revenue_usd": 3579,
+    "status": "Backorder"
+  },
+  {
+    "sku": "VLT-1215",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 939,
+    "status": "Backorder"
+  },
+  {
+    "sku": "MRC-1222",
+    "region": "Meridian",
+    "units": 100,
+    "revenue_usd": 2400,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "PLD-1229",
+    "region": "Meridian",
+    "units": 456,
+    "revenue_usd": 67488,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "TRN-1236",
+    "region": "Harborline",
+    "units": 376,
+    "revenue_usd": 55648,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "SLV-1243",
+    "region": "Harborline",
+    "units": 342,
+    "revenue_usd": 39330,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1250",
+    "region": "Meridian",
+    "units": 0,
+    "revenue_usd": 1456,
+    "status": "Backorder"
+  },
+  {
+    "sku": "VLT-1257",
+    "region": "Northwind",
+    "units": 151,
+    "revenue_usd": 10872,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "MRC-1264",
+    "region": "Meridian",
+    "units": 208,
+    "revenue_usd": 11440,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1271",
+    "region": "Highland",
+    "units": 101,
+    "revenue_usd": 5555,
+    "status": "In Stock"
+  },
+  {
+    "sku": "TRN-1278",
+    "region": "Harborline",
+    "units": 411,
+    "revenue_usd": 29592,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "SLV-1285",
+    "region": "Harborline",
+    "units": 102,
+    "revenue_usd": 5610,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "KNT-1292",
+    "region": "Meridian",
+    "units": 73,
+    "revenue_usd": 8395,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "VLT-1299",
+    "region": "Meridian",
+    "units": 446,
+    "revenue_usd": 16948,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1306",
+    "region": "Meridian",
+    "units": 59,
+    "revenue_usd": 4248,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1313",
+    "region": "Harborline",
+    "units": 291,
+    "revenue_usd": 43068,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "TRN-1320",
+    "region": "Harborline",
+    "units": 192,
+    "revenue_usd": 7296,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1327",
+    "region": "Meridian",
+    "units": 0,
+    "revenue_usd": 3144,
+    "status": "Backorder"
+  },
+  {
+    "sku": "KNT-1334",
+    "region": "Meridian",
+    "units": 329,
+    "revenue_usd": 48692,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1341",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 3794,
+    "status": "Backorder"
+  },
+  {
+    "sku": "MRC-1348",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 3105,
+    "status": "Backorder"
+  },
+  {
+    "sku": "PLD-1355",
+    "region": "Meridian",
+    "units": 296,
+    "revenue_usd": 11248,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "TRN-1362",
+    "region": "Highland",
+    "units": 61,
+    "revenue_usd": 4392,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1369",
+    "region": "Northwind",
+    "units": 362,
+    "revenue_usd": 8688,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1376",
+    "region": "Highland",
+    "units": 422,
+    "revenue_usd": 16036,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "VLT-1383",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 1933,
+    "status": "Backorder"
+  },
+  {
+    "sku": "MRC-1390",
+    "region": "Highland",
+    "units": 173,
+    "revenue_usd": 6574,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1397",
+    "region": "Harborline",
+    "units": 44,
+    "revenue_usd": 1056,
+    "status": "In Stock"
+  },
+  {
+    "sku": "TRN-1404",
+    "region": "Meridian",
+    "units": 224,
+    "revenue_usd": 5376,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1411",
+    "region": "Harborline",
+    "units": 132,
+    "revenue_usd": 3168,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1418",
+    "region": "Northwind",
+    "units": 60,
+    "revenue_usd": 8880,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1425",
+    "region": "Harborline",
+    "units": 411,
+    "revenue_usd": 29592,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1432",
+    "region": "Northwind",
+    "units": 173,
+    "revenue_usd": 19895,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "PLD-1439",
+    "region": "Highland",
+    "units": 0,
+    "revenue_usd": 2545,
+    "status": "Backorder"
+  },
+  {
+    "sku": "TRN-1446",
+    "region": "Highland",
+    "units": 203,
+    "revenue_usd": 23345,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "SLV-1453",
+    "region": "Harborline",
+    "units": 161,
+    "revenue_usd": 8855,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "KNT-1460",
+    "region": "Northwind",
+    "units": 378,
+    "revenue_usd": 27216,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "VLT-1467",
+    "region": "Harborline",
+    "units": 367,
+    "revenue_usd": 20185,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1474",
+    "region": "Northwind",
+    "units": 405,
+    "revenue_usd": 9720,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "PLD-1481",
+    "region": "Harborline",
+    "units": 175,
+    "revenue_usd": 20125,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "TRN-1488",
+    "region": "Northwind",
+    "units": 0,
+    "revenue_usd": 1608,
+    "status": "Backorder"
+  },
+  {
+    "sku": "SLV-1495",
+    "region": "Harborline",
+    "units": 69,
+    "revenue_usd": 2622,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "KNT-1502",
+    "region": "Highland",
+    "units": 31,
+    "revenue_usd": 1178,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1509",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 3486,
+    "status": "Backorder"
+  },
+  {
+    "sku": "MRC-1516",
+    "region": "Highland",
+    "units": 229,
+    "revenue_usd": 26335,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1523",
+    "region": "Highland",
+    "units": 224,
+    "revenue_usd": 16128,
+    "status": "In Stock"
+  },
+  {
+    "sku": "TRN-1530",
+    "region": "Harborline",
+    "units": 409,
+    "revenue_usd": 29448,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1537",
+    "region": "Northwind",
+    "units": 105,
+    "revenue_usd": 12075,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1544",
+    "region": "Northwind",
+    "units": 379,
+    "revenue_usd": 43585,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "VLT-1551",
+    "region": "Northwind",
+    "units": 414,
+    "revenue_usd": 15732,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1558",
+    "region": "Meridian",
+    "units": 20,
+    "revenue_usd": 1100,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1565",
+    "region": "Highland",
+    "units": 147,
+    "revenue_usd": 8085,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "TRN-1572",
+    "region": "Harborline",
+    "units": 315,
+    "revenue_usd": 7560,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "SLV-1579",
+    "region": "Highland",
+    "units": 0,
+    "revenue_usd": 3463,
+    "status": "Backorder"
+  },
+  {
+    "sku": "KNT-1586",
+    "region": "Northwind",
+    "units": 336,
+    "revenue_usd": 38640,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1593",
+    "region": "Harborline",
+    "units": 348,
+    "revenue_usd": 8352,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1600",
+    "region": "Harborline",
+    "units": 41,
+    "revenue_usd": 1558,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "PLD-1607",
+    "region": "Highland",
+    "units": 475,
+    "revenue_usd": 34200,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "TRN-1614",
+    "region": "Northwind",
+    "units": 299,
+    "revenue_usd": 16445,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1621",
+    "region": "Harborline",
+    "units": 203,
+    "revenue_usd": 11165,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1628",
+    "region": "Meridian",
+    "units": 246,
+    "revenue_usd": 28290,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "VLT-1635",
+    "region": "Northwind",
+    "units": 309,
+    "revenue_usd": 16995,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "MRC-1642",
+    "region": "Meridian",
+    "units": 333,
+    "revenue_usd": 23976,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1649",
+    "region": "Northwind",
+    "units": 469,
+    "revenue_usd": 11256,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "TRN-1656",
+    "region": "Highland",
+    "units": 0,
+    "revenue_usd": 2472,
+    "status": "Backorder"
+  },
+  {
+    "sku": "SLV-1663",
+    "region": "Harborline",
+    "units": 100,
+    "revenue_usd": 2400,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "KNT-1670",
+    "region": "Northwind",
+    "units": 291,
+    "revenue_usd": 43068,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1677",
+    "region": "Harborline",
+    "units": 377,
+    "revenue_usd": 55796,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1684",
+    "region": "Northwind",
+    "units": 285,
+    "revenue_usd": 10830,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1691",
+    "region": "Meridian",
+    "units": 0,
+    "revenue_usd": 2410,
+    "status": "Backorder"
+  },
+  {
+    "sku": "TRN-1698",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 4126,
+    "status": "Backorder"
+  },
+  {
+    "sku": "SLV-1705",
+    "region": "Northwind",
+    "units": 0,
+    "revenue_usd": 1150,
+    "status": "Backorder"
+  },
+  {
+    "sku": "KNT-1712",
+    "region": "Harborline",
+    "units": 211,
+    "revenue_usd": 11605,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "VLT-1719",
+    "region": "Meridian",
+    "units": 33,
+    "revenue_usd": 4884,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1726",
+    "region": "Meridian",
+    "units": 472,
+    "revenue_usd": 25960,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1733",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 2263,
+    "status": "Backorder"
+  },
+  {
+    "sku": "TRN-1740",
+    "region": "Harborline",
+    "units": 108,
+    "revenue_usd": 15984,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "SLV-1747",
+    "region": "Harborline",
+    "units": 0,
+    "revenue_usd": 2766,
+    "status": "Backorder"
+  },
+  {
+    "sku": "KNT-1754",
+    "region": "Harborline",
+    "units": 427,
+    "revenue_usd": 49105,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1761",
+    "region": "Northwind",
+    "units": 276,
+    "revenue_usd": 6624,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "MRC-1768",
+    "region": "Harborline",
+    "units": 288,
+    "revenue_usd": 10944,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1775",
+    "region": "Highland",
+    "units": 466,
+    "revenue_usd": 11184,
+    "status": "In Stock"
+  },
+  {
+    "sku": "TRN-1782",
+    "region": "Highland",
+    "units": 44,
+    "revenue_usd": 2420,
+    "status": "In Stock"
+  },
+  {
+    "sku": "SLV-1789",
+    "region": "Harborline",
+    "units": 284,
+    "revenue_usd": 10792,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1796",
+    "region": "Harborline",
+    "units": 66,
+    "revenue_usd": 3630,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1803",
+    "region": "Northwind",
+    "units": 459,
+    "revenue_usd": 67932,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1810",
+    "region": "Highland",
+    "units": 146,
+    "revenue_usd": 16790,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "PLD-1817",
+    "region": "Harborline",
+    "units": 72,
+    "revenue_usd": 3960,
+    "status": "Discontinued"
+  },
+  {
+    "sku": "TRN-1824",
+    "region": "Meridian",
+    "units": 73,
+    "revenue_usd": 8395,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "SLV-1831",
+    "region": "Highland",
+    "units": 361,
+    "revenue_usd": 25992,
+    "status": "In Stock"
+  },
+  {
+    "sku": "KNT-1838",
+    "region": "Northwind",
+    "units": 47,
+    "revenue_usd": 1128,
+    "status": "In Stock"
+  },
+  {
+    "sku": "VLT-1845",
+    "region": "Highland",
+    "units": 147,
+    "revenue_usd": 21756,
+    "status": "In Stock"
+  },
+  {
+    "sku": "MRC-1852",
+    "region": "Harborline",
+    "units": 178,
+    "revenue_usd": 12816,
+    "status": "In Stock"
+  },
+  {
+    "sku": "PLD-1859",
+    "region": "Meridian",
+    "units": 476,
+    "revenue_usd": 70448,
+    "status": "In Stock"
+  },
+  {
+    "sku": "TRN-1866",
+    "region": "Harborline",
+    "units": 172,
+    "revenue_usd": 6536,
+    "status": "Low Stock"
+  },
+  {
+    "sku": "SLV-1873",
+    "region": "Northwind",
+    "units": 124,
+    "revenue_usd": 18352,
+    "status": "Low Stock"
+  }
+]

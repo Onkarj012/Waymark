@@ -1,0 +1,2603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 2 Public Fast-Charger Rollout — Verdale Municipal Mobility Authority</title>
+<meta name="description" content="Sample field rollout report for Verdale Municipal Mobility Authority (as of 2026-10-20): 8 of 18 hubs operational (56/124 stalls), $11.00M of $14.80M spent across 6 districts, interactive map and hub table.">
+<meta property="og:title" content="Verdale Phase 2 Public Fast-Charger Rollout (as of 2026-10-20)">
+<meta property="og:description" content="8 of 18 hubs operational (56/124 stalls), $11.00M of $14.80M budget spent across 6 districts. Interactive rollout map, featured site briefings, and full 18-hub tracker.">
+<meta property="og:image" content="assets/verdale-map.webp">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --bg: #f5f6f3;
+    --surface: #ffffff;
+    --surface-subtle: #f0f2ee;
+    --surface-hover: #eef2f6;
+    --border: #dde2da;
+    --border-strong: #c6cec3;
+    --ink: #111827;
+    --ink-secondary: #374151;
+    --ink-muted: #5b6573;
+    --accent: #0f766e;
+    --accent-hover: #0d625b;
+    --accent-soft: #e6f4f1;
+    --accent-border: #99d6cd;
+
+    --op-fg: #065f46;
+    --op-bg: #ecfdf5;
+    --op-border: #a7f3d0;
+    --op-dot: #059669;
+
+    --con-fg: #92400e;
+    --con-bg: #fffbeb;
+    --con-border: #fde68a;
+    --con-dot: #d97706;
+
+    --per-fg: #3730a3;
+    --per-bg: #eef2ff;
+    --per-border: #c7d2fe;
+    --per-dot: #4f46e5;
+
+    --del-fg: #991b1b;
+    --del-bg: #fef2f2;
+    --del-border: #fecaca;
+    --del-dot: #dc2626;
+
+    --sample-bg: #fef3c7;
+    --sample-fg: #78350f;
+    --sample-border: #f59e0b;
+
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --map-canvas-bg: #e7eef2;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c1117;
+      --surface: #131b24;
+      --surface-subtle: #1a2430;
+      --surface-hover: #1f2b3a;
+      --border: #253344;
+      --border-strong: #364960;
+      --ink: #f1f5f9;
+      --ink-secondary: #cbd5e1;
+      --ink-muted: #94a3b8;
+      --accent: #2dd4bf;
+      --accent-hover: #5eead4;
+      --accent-soft: #112d2c;
+      --accent-border: #1e5753;
+
+      --op-fg: #6ee7b7;
+      --op-bg: #0a2920;
+      --op-border: #14533e;
+      --op-dot: #10b981;
+
+      --con-fg: #fcd34d;
+      --con-bg: #2b2109;
+      --con-border: #5c430e;
+      --con-dot: #f59e0b;
+
+      --per-fg: #a5b4fc;
+      --per-bg: #171a38;
+      --per-border: #313875;
+      --per-dot: #6366f1;
+
+      --del-fg: #fca5a5;
+      --del-bg: #301215;
+      --del-border: #692228;
+      --del-dot: #ef4444;
+
+      --sample-bg: #2f2309;
+      --sample-fg: #fde68a;
+      --sample-border: #b45309;
+
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+      --map-canvas-bg: #182330;
+    }
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    overflow-x: hidden;
+  }
+
+  a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 8px;
+    background: var(--accent);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    z-index: 2000;
+  }
+  .skip-link:focus {
+    left: 12px;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 0 20px;
+  }
+
+  /* Top Navigation & Sample Banner */
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+  }
+  .topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 54px;
+    padding: 8px 0;
+    flex-wrap: wrap;
+  }
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .authority-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+  .authority-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+  .sample-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    background: var(--sample-bg);
+    color: var(--sample-fg);
+    border: 1px solid var(--sample-border);
+  }
+  .topbar-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .nav-link {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-secondary);
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .nav-link:hover {
+    background: var(--surface-subtle);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .btn-download {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 600;
+    background: var(--accent);
+    color: #ffffff;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn-download:hover {
+    background: var(--accent-hover);
+    text-decoration: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    .btn-download {
+      color: #06211f;
+    }
+  }
+
+  /* Main Layout */
+  main {
+    padding: 28px 0 56px;
+  }
+
+  section {
+    margin-bottom: 36px;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .section-eyebrow {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 4px;
+  }
+  .section-title {
+    margin: 0;
+    font-size: clamp(1.2rem, 2.2vw, 1.5rem);
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+  }
+  .section-sub {
+    margin: 4px 0 0;
+    font-size: 14px;
+    color: var(--ink-muted);
+  }
+
+  /* Hero & Answer-First Executive Summary */
+  .hero-header {
+    margin-bottom: 20px;
+  }
+  .hero-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+  .meta-sep {
+    color: var(--border-strong);
+  }
+  .hero-title {
+    margin: 0 0 10px;
+    font-size: clamp(1.65rem, 3.6vw, 2.35rem);
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    font-weight: 800;
+  }
+  .hero-lead {
+    margin: 0;
+    font-size: clamp(1rem, 1.4vw, 1.1rem);
+    color: var(--ink-secondary);
+    max-width: 78ch;
+  }
+
+  .exec-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: var(--radius-md);
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 18px;
+  }
+  .exec-label {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  .exec-headline {
+    margin: 0 0 12px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--ink);
+  }
+  .exec-bullets {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .exec-bullet {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 11px 13px;
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+  }
+  .exec-bullet strong {
+    display: block;
+    color: var(--ink);
+    font-size: 13px;
+    margin-bottom: 3px;
+  }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kpi-label {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-muted);
+  }
+  .kpi-value {
+    font-size: clamp(1.5rem, 2.5vw, 1.95rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .kpi-denom {
+    font-size: 0.6em;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+  .kpi-detail {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-bar {
+    height: 6px;
+    background: var(--surface-subtle);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .kpi-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .kpi-bar-fill.op { background: var(--op-dot); }
+
+  /* Pipeline & District Strip */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
+  }
+  .pipeline-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .pipeline-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .pipeline-caption {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .stacked-bar {
+    display: flex;
+    height: 14px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--surface-subtle);
+    gap: 2px;
+    margin-bottom: 12px;
+  }
+  .stacked-seg {
+    height: 100%;
+    min-width: 6px;
+  }
+  .stacked-seg.op { background: var(--op-dot); }
+  .stacked-seg.con { background: var(--con-dot); }
+  .stacked-seg.del { background: var(--del-dot); }
+  .stacked-seg.per { background: var(--per-dot); }
+
+  .pipeline-legend {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .legend-stat {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-top: 4px;
+    flex-shrink: 0;
+  }
+  .swatch.op { background: var(--op-dot); }
+  .swatch.con { background: var(--con-dot); }
+  .swatch.per { background: var(--per-dot); }
+  .swatch.del { background: var(--del-dot); }
+  .legend-stat strong {
+    display: block;
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .legend-stat span {
+    color: var(--ink-muted);
+  }
+
+  .district-strip {
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .district-mini {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 11px;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .district-mini:hover {
+    border-color: var(--accent);
+    background: var(--surface-hover);
+  }
+  .district-mini-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .district-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .district-mini-meta {
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+  }
+  .district-mini-bar {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+    display: flex;
+    margin-top: 7px;
+  }
+
+  /* Status Badges */
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1.2;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .status-badge .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .status-operational {
+    background: var(--op-bg);
+    color: var(--op-fg);
+    border-color: var(--op-border);
+  }
+  .status-operational .dot { background: var(--op-dot); }
+
+  .status-construction {
+    background: var(--con-bg);
+    color: var(--con-fg);
+    border-color: var(--con-border);
+  }
+  .status-construction .dot {
+    background: var(--con-dot);
+    border-radius: 2px;
+  }
+
+  .status-permitting {
+    background: var(--per-bg);
+    color: var(--per-fg);
+    border-color: var(--per-border);
+  }
+  .status-permitting .dot {
+    background: transparent;
+    border: 2px solid var(--per-dot);
+  }
+
+  .status-delayed {
+    background: var(--del-bg);
+    color: var(--del-fg);
+    border-color: var(--del-border);
+  }
+  .status-delayed .dot {
+    background: var(--del-dot);
+    transform: rotate(45deg);
+    border-radius: 1px;
+  }
+
+  /* Map Section */
+  .map-shell {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+  }
+  .map-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-wrap: wrap;
+  }
+  .filter-pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--surface-subtle);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border);
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+  .pill-btn:hover {
+    border-color: var(--border-strong);
+    color: var(--ink);
+  }
+  .pill-btn[aria-pressed="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--ink);
+  }
+  .pill-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+  }
+  .pill-count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    opacity: 0.8;
+  }
+
+  .map-controls-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .control-select, .control-input {
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    min-height: 34px;
+  }
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    min-height: 34px;
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--surface-subtle);
+    color: var(--ink);
+    border: 1px solid var(--border-strong);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .btn-secondary:hover {
+    background: var(--surface-hover);
+    border-color: var(--accent);
+  }
+
+  .map-stage {
+    position: relative;
+    width: 100%;
+    height: 540px;
+    background: var(--map-canvas-bg);
+  }
+  #rollout-map {
+    width: 100%;
+    height: 100%;
+    background: var(--map-canvas-bg);
+  }
+  .map-fallback-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .map-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-subtle);
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .map-legend-inline {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .legend-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Custom Leaflet Markers & Popups */
+  .hub-marker-wrap {
+    background: transparent;
+    border: none;
+  }
+  .hub-marker {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 800;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.35);
+    transition: transform 0.15s ease;
+  }
+  .hub-marker:hover {
+    transform: scale(1.14);
+  }
+  .hub-marker.is-operational { background: #059669; }
+  .hub-marker.is-construction { background: #d97706; border-radius: 8px; }
+  .hub-marker.is-permitting { background: #4f46e5; border-style: dashed; }
+  .hub-marker.is-delayed { background: #dc2626; }
+  .hub-marker.is-delayed::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    border-radius: 999px;
+    border: 2px solid rgba(220, 38, 38, 0.55);
+    pointer-events: none;
+  }
+  .hub-marker.has-photo {
+    box-shadow: 0 0 0 2px #0f172a, 0 4px 12px rgba(15, 23, 42, 0.42);
+  }
+
+  .leaflet-popup-content-wrapper {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    padding: 0;
+    overflow: hidden;
+  }
+  .leaflet-popup-tip {
+    background: var(--surface);
+  }
+  .leaflet-popup-content {
+    margin: 0;
+    width: 280px !important;
+    font-family: var(--font-sans);
+  }
+  .leaflet-container a.leaflet-popup-close-button {
+    color: var(--ink-muted);
+    padding: 6px 8px 0 0;
+  }
+  .leaflet-bar {
+    border: 1px solid var(--border-strong) !important;
+    box-shadow: var(--shadow-sm) !important;
+  }
+  .leaflet-bar a,
+  .leaflet-bar a:hover {
+    background-color: var(--surface);
+    color: var(--ink);
+    border-bottom-color: var(--border);
+  }
+  .leaflet-bar a:hover {
+    background-color: var(--surface-hover);
+  }
+  .popup-card {
+    padding: 12px 14px;
+  }
+  .popup-img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    display: block;
+    border-bottom: 1px solid var(--border);
+  }
+  .popup-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+    padding-right: 16px;
+  }
+  .popup-id {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+  .popup-title {
+    margin: 0 0 2px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .popup-district {
+    font-size: 12px;
+    color: var(--ink-muted);
+    margin: 0 0 10px;
+  }
+  .popup-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 9px;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+  }
+  .popup-metric span {
+    display: block;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-muted);
+  }
+  .popup-metric strong {
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+  .popup-notes {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--ink-secondary);
+  }
+
+  /* Featured Hubs */
+  .featured-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .site-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+  }
+  .site-figure {
+    margin: 0;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .site-figure img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    display: block;
+  }
+  .site-body {
+    padding: 16px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 12px;
+  }
+  .site-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .site-code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+  .site-name {
+    margin: 0 0 2px;
+    font-size: 17px;
+    font-weight: 750;
+    line-height: 1.25;
+  }
+  .site-sub {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+  .site-specs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding: 11px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+  }
+  .spec-item dt {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-muted);
+    margin: 0 0 2px;
+  }
+  .spec-item dd {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .site-notes {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+    line-height: 1.5;
+    flex: 1;
+  }
+  .site-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 4px;
+  }
+  .budget-mini {
+    flex: 1;
+    min-width: 110px;
+  }
+  .budget-mini-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    margin-bottom: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .budget-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-subtle);
+    overflow: hidden;
+  }
+  .budget-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
+  .budget-fill.op { background: var(--op-dot); }
+  .budget-fill.con { background: var(--con-dot); }
+  .budget-fill.del { background: var(--del-dot); }
+
+  /* Table Section */
+  .table-shell {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+  }
+  .table-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .table-controls-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex: 1;
+  }
+  .search-input {
+    min-width: 210px;
+    flex: 1 1 220px;
+    max-width: 320px;
+  }
+  .table-summary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 16px;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+    flex-wrap: wrap;
+  }
+  .table-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    min-width: 880px;
+  }
+  caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--border-strong);
+    text-align: left;
+    padding: 0;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    z-index: 2;
+  }
+  thead th.num {
+    text-align: right;
+  }
+  .sort-btn {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    padding: 11px 12px;
+    background: transparent;
+    border: none;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+  }
+  thead th.num .sort-btn {
+    justify-content: flex-end;
+  }
+  .sort-btn:hover {
+    color: var(--ink);
+  }
+  .sort-icon {
+    font-size: 10px;
+    opacity: 0.45;
+  }
+  th[aria-sort="ascending"] .sort-icon,
+  th[aria-sort="descending"] .sort-icon {
+    opacity: 1;
+    color: var(--accent);
+  }
+  tbody td {
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+  tbody tr:hover {
+    background: var(--surface-hover);
+  }
+  td.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  td.mono {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .cell-hub-name {
+    font-weight: 650;
+    color: var(--ink);
+    display: block;
+  }
+  .cell-hub-notes {
+    display: block;
+    font-size: 12px;
+    color: var(--ink-muted);
+    margin-top: 2px;
+    max-width: 34ch;
+    line-height: 1.4;
+  }
+  .cell-sub {
+    display: block;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .locate-btn {
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--surface-subtle);
+    color: var(--accent);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .locate-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .empty-state {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--ink-muted);
+  }
+
+  /* Data & Prompt Footer */
+  .data-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  .data-card h2 {
+    margin: 0 0 4px;
+    font-size: 16px;
+  }
+  .data-card p {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--ink-muted);
+  }
+  .data-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .source-tag {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .prompt-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 18px 20px;
+  }
+  .prompt-card h2 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-muted);
+  }
+  .prompt-verbatim {
+    margin: 0;
+    padding: 12px 14px;
+    border-left: 3px solid var(--border-strong);
+    background: var(--surface-subtle);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--ink-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* Responsive Breakpoints */
+  @media (max-width: 1024px) {
+    .kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .district-strip {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .featured-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .exec-bullets {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .container {
+      padding: 0 14px;
+    }
+    main {
+      padding: 18px 0 40px;
+    }
+    .topbar-nav .nav-link {
+      display: none;
+    }
+    .kpi-grid {
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .kpi-card {
+      padding: 13px 14px;
+    }
+    .pipeline-legend {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .district-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .featured-grid {
+      grid-template-columns: 1fr;
+    }
+    .map-stage {
+      height: 340px;
+    }
+    .search-input {
+      max-width: none;
+      width: 100%;
+    }
+    .table-controls-group > * {
+      flex: 1 1 140px;
+    }
+  }
+
+  /* Print Stylesheet */
+  @media print {
+    :root {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-subtle: #f7f8f6;
+      --border: #d1d5db;
+      --border-strong: #9ca3af;
+      --ink: #111827;
+      --ink-secondary: #1f2937;
+      --ink-muted: #4b5563;
+    }
+    body {
+      background: #ffffff;
+      color: #111827;
+      font-size: 11pt;
+    }
+    .topbar {
+      position: static;
+      border-bottom: 2px solid #111827;
+    }
+    .topbar-nav,
+    .map-toolbar,
+    .table-controls,
+    .locate-btn,
+    .btn-secondary,
+    .leaflet-control-container {
+      display: none !important;
+    }
+    .container {
+      max-width: 100%;
+      padding: 0;
+    }
+    .exec-card,
+    .kpi-card,
+    .panel,
+    .site-card,
+    .map-shell,
+    .prompt-card {
+      box-shadow: none;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .map-stage {
+      height: 420px;
+    }
+    .featured-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .table-scroll {
+      overflow: visible;
+    }
+    table {
+      min-width: 0;
+      font-size: 9pt;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+
+<header class="topbar">
+  <div class="container topbar-inner">
+    <div class="brand-row">
+      <span class="authority-mark">
+        <span class="authority-dot" aria-hidden="true"></span>
+        Verdale Municipal Mobility Authority
+      </span>
+      <span class="sample-pill" role="note" aria-label="Sample data disclaimer">Sample data</span>
+    </div>
+    <nav class="topbar-nav" aria-label="Report sections">
+      <a class="nav-link" href="#summary">Summary</a>
+      <a class="nav-link" href="#map-section">Map</a>
+      <a class="nav-link" href="#featured-hubs">Featured Hubs</a>
+      <a class="nav-link" href="#hub-table">All 18 Hubs</a>
+      <a class="btn-download" href="assets/rollout-sites.json" download="rollout-sites.json">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 2v8m0 0L4.75 6.75M8 10l3.25-3.25M2.5 12.5h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Download JSON
+      </a>
+    </nav>
+  </div>
+</header>
+
+<main id="main-content">
+  <div class="container">
+
+    <!-- Executive Header & Answer-First Summary -->
+    <section id="summary" aria-labelledby="report-title">
+      <div class="hero-header">
+        <div class="hero-meta">
+          <span><strong>Field Rollout Report</strong></span>
+          <span class="meta-sep" aria-hidden="true">•</span>
+          <span>City of Verdale (fictional sample dataset)</span>
+          <span class="meta-sep" aria-hidden="true">•</span>
+          <span>As of <time datetime="2026-10-20">October 20, 2026</time></span>
+        </div>
+        <h1 class="hero-title" id="report-title">Phase 2 Public Fast-Charger Rollout</h1>
+        <p class="hero-lead">
+          Network status, capital burn, district coverage, and site-level commissioning schedule across 18 planned municipal DC fast-charging hubs (124 stalls, 27.8 MW planned capacity).
+        </p>
+      </div>
+
+      <div class="exec-card" aria-label="Executive status summary">
+        <span class="exec-label">Bottom Line — As of 2026-10-20</span>
+        <p class="exec-headline" id="exec-headline">
+          45% of Phase 2 charging stalls are live and running $64.9k under budget, with 40 more stalls on track for Q4 2026; two utility-equipment bottlenecks now gate January 2027 commissioning in Eastport and South Commons.
+        </p>
+        <ul class="exec-bullets">
+          <li class="exec-bullet">
+            <strong>Live network strong &amp; under budget</strong>
+            8 hubs (56 stalls, 10.0 MW) are operational across 5 districts at 65.4% stall-weighted utilization (peak 81.5% at Foundry Bridge), spending $6.34M vs. $6.40M budgeted.
+          </li>
+          <li class="exec-bullet">
+            <strong>Q4 2026 wave adds 40 stalls</strong>
+            5 hubs in active construction ($3.04M of $4.91M spent) target Nov 30–Dec 22 cutovers, including South Commons Stadium (10×350 kW) and Eastport Logistics Basin (12×350 kW).
+          </li>
+          <li class="exec-bullet">
+            <strong>Action needed on 2 delayed hubs</strong>
+            VDL-10 Eastport Fleet Yard (10×350 kW) awaits a 13.8 kV feeder breaker; VDL-17 Meadowbrook (6×150 kW) is down 7 weeks on a step-down transformer. South Commons remains at 0 live stalls.
+          </li>
+        </ul>
+      </div>
+
+      <!-- KPI Strip -->
+      <div class="kpi-grid" aria-label="Key program indicators">
+        <article class="kpi-card">
+          <div class="kpi-label">Operational Hubs</div>
+          <div class="kpi-value" id="kpi-hubs">8 <span class="kpi-denom">/ 18</span></div>
+          <div class="kpi-detail" id="kpi-hubs-detail">44.4% complete · 5 build · 3 permit · 2 delayed</div>
+          <div class="kpi-bar" aria-hidden="true"><div class="kpi-bar-fill op" id="kpi-hubs-bar" style="width: 44.4%"></div></div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">Live Charging Stalls</div>
+          <div class="kpi-value" id="kpi-stalls">56 <span class="kpi-denom">/ 124</span></div>
+          <div class="kpi-detail" id="kpi-stalls-detail">45.2% live · 10.0 MW of 27.8 MW planned</div>
+          <div class="kpi-bar" aria-hidden="true"><div class="kpi-bar-fill op" id="kpi-stalls-bar" style="width: 45.2%"></div></div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">Capital Spend</div>
+          <div class="kpi-value" id="kpi-budget">$11.00M <span class="kpi-denom">/ $14.8M</span></div>
+          <div class="kpi-detail" id="kpi-budget-detail">74.3% drawn · $3.80M remaining across 10 sites</div>
+          <div class="kpi-bar" aria-hidden="true"><div class="kpi-bar-fill" id="kpi-budget-bar" style="width: 74.3%"></div></div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">Avg. Live Utilization</div>
+          <div class="kpi-value" id="kpi-util">65.4%</div>
+          <div class="kpi-detail" id="kpi-util-detail">Stall-weighted (8 hubs) · Peak 81.5% (VDL-08)</div>
+          <div class="kpi-bar" aria-hidden="true"><div class="kpi-bar-fill" id="kpi-util-bar" style="width: 65.4%"></div></div>
+        </article>
+      </div>
+
+      <!-- Pipeline Breakdown & District Readiness -->
+      <div class="panel">
+        <div class="pipeline-head">
+          <h2 class="pipeline-title">Stall Rollout Pipeline &amp; District Readiness</h2>
+          <span class="pipeline-caption" id="pipeline-caption">124 total stalls · 78 × 150 kW (13 hubs) · 46 × 350 kW (5 hubs)</span>
+        </div>
+
+        <div class="stacked-bar" role="img" aria-label="124 planned stalls by status: 56 Operational (45.2%), 40 Construction (32.3%), 16 Delayed (12.9%), 12 Permitting (9.7%)">
+          <div class="stacked-seg op" id="seg-op" style="width: 45.16%" title="Operational: 56 stalls (45.2%)"></div>
+          <div class="stacked-seg con" id="seg-con" style="width: 32.26%" title="Construction: 40 stalls (32.3%)"></div>
+          <div class="stacked-seg del" id="seg-del" style="width: 12.90%" title="Delayed: 16 stalls (12.9%)"></div>
+          <div class="stacked-seg per" id="seg-per" style="width: 9.68%" title="Permitting: 12 stalls (9.7%)"></div>
+        </div>
+
+        <div class="pipeline-legend" id="pipeline-legend">
+          <div class="legend-stat">
+            <span class="swatch op" aria-hidden="true"></span>
+            <div><strong>Operational · 8 hubs</strong><span>56 stalls · $6.34M / $6.40M</span></div>
+          </div>
+          <div class="legend-stat">
+            <span class="swatch con" aria-hidden="true"></span>
+            <div><strong>Construction · 5 hubs</strong><span>40 stalls · $3.04M / $4.91M</span></div>
+          </div>
+          <div class="legend-stat">
+            <span class="swatch del" aria-hidden="true"></span>
+            <div><strong>Delayed · 2 hubs</strong><span>16 stalls · $1.37M / $2.05M</span></div>
+          </div>
+          <div class="legend-stat">
+            <span class="swatch per" aria-hidden="true"></span>
+            <div><strong>Permitting · 3 hubs</strong><span>12 stalls · $0.25M / $1.44M</span></div>
+          </div>
+        </div>
+
+        <div class="district-strip" id="district-strip" aria-label="District rollout breakdown — click a district to filter the map">
+          <!-- Populated statically for instant first paint and refreshed by JS -->
+          <button type="button" class="district-mini" data-district="Cedar Hill">
+            <div class="district-mini-name"><span class="district-swatch" style="background:#4d7c0f"></span>Cedar Hill</div>
+            <div class="district-mini-meta">14 / 18 stalls live<br>$1.60M / $2.01M</div>
+            <div class="district-mini-bar"><span style="width:77.8%;background:var(--op-dot)"></span><span style="width:22.2%;background:var(--per-dot)"></span></div>
+          </button>
+          <button type="button" class="district-mini" data-district="Northgate">
+            <div class="district-mini-name"><span class="district-swatch" style="background:#0f766e"></span>Northgate</div>
+            <div class="district-mini-meta">14 / 20 stalls live<br>$2.11M / $2.44M</div>
+            <div class="district-mini-bar"><span style="width:70%;background:var(--op-dot)"></span><span style="width:30%;background:var(--con-dot)"></span></div>
+          </button>
+          <button type="button" class="district-mini" data-district="Riverfront">
+            <div class="district-mini-name"><span class="district-swatch" style="background:#0369a1"></span>Riverfront</div>
+            <div class="district-mini-meta">14 / 20 stalls live<br>$2.22M / $2.54M</div>
+            <div class="district-mini-bar"><span style="width:70%;background:var(--op-dot)"></span><span style="width:30%;background:var(--con-dot)"></span></div>
+          </button>
+          <button type="button" class="district-mini" data-district="Eastport">
+            <div class="district-mini-name"><span class="district-swatch" style="background:#1d4ed8"></span>Eastport</div>
+            <div class="district-mini-meta">8 / 30 stalls live<br>$2.86M / $3.63M</div>
+            <div class="district-mini-bar"><span style="width:26.7%;background:var(--op-dot)"></span><span style="width:40%;background:var(--con-dot)"></span><span style="width:33.3%;background:var(--del-dot)"></span></div>
+          </button>
+          <button type="button" class="district-mini" data-district="Old Mill">
+            <div class="district-mini-name"><span class="district-swatch" style="background:#b45309"></span>Old Mill</div>
+            <div class="district-mini-meta">6 / 16 stalls live<br>$1.11M / $1.80M</div>
+            <div class="district-mini-bar"><span style="width:37.5%;background:var(--op-dot)"></span><span style="width:37.5%;background:var(--con-dot)"></span><span style="width:25%;background:var(--per-dot)"></span></div>
+          </button>
+          <button type="button" class="district-mini" data-district="South Commons">
+            <div class="district-mini-name"><span class="district-swatch" style="background:#6d28d9"></span>South Commons</div>
+            <div class="district-mini-meta">0 / 20 stalls live<br>$1.10M / $2.38M</div>
+            <div class="district-mini-bar"><span style="width:50%;background:var(--con-dot)"></span><span style="width:30%;background:var(--del-dot)"></span><span style="width:20%;background:var(--per-dot)"></span></div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Leaflet Map Section -->
+    <section id="map-section" aria-labelledby="map-heading">
+      <div class="section-head">
+        <div>
+          <p class="section-eyebrow">Spatial Coverage</p>
+          <h2 class="section-title" id="map-heading">Verdale Interactive Rollout Map</h2>
+          <p class="section-sub">Click any hub marker to inspect stall count, power tier, spend progress, and field notes. Numbers inside markers indicate stall count.</p>
+        </div>
+      </div>
+
+      <div class="map-shell">
+        <div class="map-toolbar" role="region" aria-label="Map filters">
+          <div class="filter-pills" id="map-status-pills">
+            <button type="button" class="pill-btn" data-status="All" aria-pressed="true">
+              All <span class="pill-count" id="pill-count-all">18</span>
+            </button>
+            <button type="button" class="pill-btn" data-status="Operational" aria-pressed="false">
+              <span class="pill-dot" style="background:var(--op-dot)"></span>
+              Operational <span class="pill-count" id="pill-count-op">8</span>
+            </button>
+            <button type="button" class="pill-btn" data-status="Construction" aria-pressed="false">
+              <span class="pill-dot" style="background:var(--con-dot);border-radius:2px"></span>
+              Construction <span class="pill-count" id="pill-count-con">5</span>
+            </button>
+            <button type="button" class="pill-btn" data-status="Permitting" aria-pressed="false">
+              <span class="pill-dot" style="background:transparent;border:2px solid var(--per-dot)"></span>
+              Permitting <span class="pill-count" id="pill-count-per">3</span>
+            </button>
+            <button type="button" class="pill-btn" data-status="Delayed" aria-pressed="false">
+              <span class="pill-dot" style="background:var(--del-dot);transform:rotate(45deg);border-radius:1px"></span>
+              Delayed <span class="pill-count" id="pill-count-del">2</span>
+            </button>
+          </div>
+
+          <div class="map-controls-right">
+            <label class="sr-only" for="map-district-select">Filter map by district</label>
+            <select id="map-district-select" class="control-select">
+              <option value="All">All 6 Districts</option>
+              <option value="Cedar Hill">Cedar Hill</option>
+              <option value="Northgate">Northgate</option>
+              <option value="Riverfront">Riverfront</option>
+              <option value="Eastport">Eastport</option>
+              <option value="Old Mill">Old Mill</option>
+              <option value="South Commons">South Commons</option>
+            </select>
+            <button type="button" class="btn-secondary" id="map-reset-btn">Reset view</button>
+          </div>
+        </div>
+
+        <div class="map-stage">
+          <div id="rollout-map" role="region" aria-label="Interactive Verdale fast-charger map showing 18 hubs across 6 districts">
+            <noscript>
+              <img class="map-fallback-img" src="assets/verdale-map.webp" width="1600" height="1000" alt="Custom basemap of Verdale showing Cedar Hill, Northgate, Riverfront, Eastport, Old Mill, South Commons, Verdale River, and Eastport Harbor">
+            </noscript>
+          </div>
+        </div>
+
+        <div class="map-footer">
+          <div class="map-legend-inline" aria-label="Map marker legend">
+            <span class="legend-key"><span class="swatch op" style="margin-top:0;border-radius:999px"></span> Operational (circle)</span>
+            <span class="legend-key"><span class="swatch con" style="margin-top:0"></span> Construction (rounded square)</span>
+            <span class="legend-key"><span class="swatch per" style="margin-top:0;border-radius:999px"></span> Permitting (dashed ring)</span>
+            <span class="legend-key"><span class="swatch del" style="margin-top:0;border-radius:999px"></span> Delayed (double halo)</span>
+            <span class="legend-key"><span style="display:inline-block;width:10px;height:10px;border-radius:999px;border:2px solid #0f172a;background:var(--surface)"></span> Featured photo hub</span>
+          </div>
+          <div id="map-visible-summary" aria-live="polite">Showing 18 of 18 hubs · 124 stalls</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Featured Site Photography / Illustrations -->
+    <section id="featured-hubs" aria-labelledby="featured-heading">
+      <div class="section-head">
+        <div>
+          <p class="section-eyebrow">Field Briefings</p>
+          <h2 class="section-title" id="featured-heading">Featured Rollout Hubs</h2>
+          <p class="section-sub">Three representative sites illustrating live flagship operations, active riverfront civil construction, and utility-gated fleet yard commissioning.</p>
+        </div>
+      </div>
+
+      <div class="featured-grid">
+        <!-- VDL-01 -->
+        <article class="site-card" data-site-id="VDL-01">
+          <figure class="site-figure">
+            <img src="assets/site-northgate.webp" width="800" height="500" loading="lazy" alt="Illustration of VDL-01 Northgate Transit Hub showing 8 operational 150 kW DC fast-chargers beneath a solar canopy">
+          </figure>
+          <div class="site-body">
+            <div>
+              <div class="site-head">
+                <span class="site-code">VDL-01 · Northgate</span>
+                <span class="status-badge status-operational"><span class="dot" aria-hidden="true"></span>Operational</span>
+              </div>
+              <h3 class="site-name">Northgate Transit Hub</h3>
+              <p class="site-sub">Flagship commuter solar-canopy hub</p>
+            </div>
+            <dl class="site-specs">
+              <div class="spec-item"><dt>Capacity</dt><dd>8 × 150 kW (1.2 MW)</dd></div>
+              <div class="spec-item"><dt>Utilization</dt><dd>74.2% avg</dd></div>
+              <div class="spec-item"><dt>Commissioned</dt><dd>2026-06-15</dd></div>
+              <div class="spec-item"><dt>Contractor</dt><dd>Harrow Gridworks</dd></div>
+            </dl>
+            <p class="site-notes">Flagship solar-canopy commuter hub adjacent to Northgate Rail Concourse; peak weekday dwell 24 min.</p>
+            <div class="site-footer">
+              <div class="budget-mini">
+                <div class="budget-mini-label"><span>$908.5k / $920k</span><span>98.8%</span></div>
+                <div class="budget-track"><div class="budget-fill op" style="width:98.8%"></div></div>
+              </div>
+              <button type="button" class="btn-secondary js-locate" data-locate="VDL-01">View on map</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- VDL-07 -->
+        <article class="site-card" data-site-id="VDL-07">
+          <figure class="site-figure">
+            <img src="assets/site-riverfront.webp" width="800" height="500" loading="lazy" alt="Illustration of VDL-07 Riverfront Promenade under active conduit trenching and transformer pad commissioning beside Verdale River">
+          </figure>
+          <div class="site-body">
+            <div>
+              <div class="site-head">
+                <span class="site-code">VDL-07 · Riverfront</span>
+                <span class="status-badge status-construction"><span class="dot" aria-hidden="true"></span>Construction</span>
+              </div>
+              <h3 class="site-name">Riverfront Promenade</h3>
+              <p class="site-sub">Embankment trenching &amp; pad commissioning</p>
+            </div>
+            <dl class="site-specs">
+              <div class="spec-item"><dt>Capacity</dt><dd>6 × 150 kW (0.9 MW)</dd></div>
+              <div class="spec-item"><dt>Target Date</dt><dd>2026-11-30</dd></div>
+              <div class="spec-item"><dt>Budget Burn</dt><dd>61.4% drawn</dd></div>
+              <div class="spec-item"><dt>Contractor</dt><dd>Bramble Civil</dd></div>
+            </dl>
+            <p class="site-notes">Active conduit trenching and transformer pad commissioning along north embankment.</p>
+            <div class="site-footer">
+              <div class="budget-mini">
+                <div class="budget-mini-label"><span>$485k / $790k</span><span>61.4%</span></div>
+                <div class="budget-track"><div class="budget-fill con" style="width:61.4%"></div></div>
+              </div>
+              <button type="button" class="btn-secondary js-locate" data-locate="VDL-07">View on map</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- VDL-10 -->
+        <article class="site-card" data-site-id="VDL-10">
+          <figure class="site-figure">
+            <img src="assets/site-eastport.webp" width="800" height="500" loading="lazy" alt="Illustration of VDL-10 Eastport Freight and Fleet Yard with 350 kW pull-through bays built and awaiting a 13.8 kV substation feeder breaker">
+          </figure>
+          <div class="site-body">
+            <div>
+              <div class="site-head">
+                <span class="site-code">VDL-10 · Eastport</span>
+                <span class="status-badge status-delayed"><span class="dot" aria-hidden="true"></span>Delayed</span>
+              </div>
+              <h3 class="site-name">Eastport Freight &amp; Fleet Yard</h3>
+              <p class="site-sub">High-power corridor yard gated by utility breaker</p>
+            </div>
+            <dl class="site-specs">
+              <div class="spec-item"><dt>Capacity</dt><dd>10 × 350 kW (3.5 MW)</dd></div>
+              <div class="spec-item"><dt>Revised Target</dt><dd>2027-01-15</dd></div>
+              <div class="spec-item"><dt>Budget Burn</dt><dd>79.1% drawn</dd></div>
+              <div class="spec-item"><dt>Contractor</dt><dd>Harrow Gridworks</dd></div>
+            </dl>
+            <p class="site-notes">Civil &amp; 350 kW pull-through bays built; awaiting 13.8 kV feeder breaker from Eastport Substation.</p>
+            <div class="site-footer">
+              <div class="budget-mini">
+                <div class="budget-mini-label"><span>$1.06M / $1.34M</span><span>79.1%</span></div>
+                <div class="budget-track"><div class="budget-fill del" style="width:79.1%"></div></div>
+              </div>
+              <button type="button" class="btn-secondary js-locate" data-locate="VDL-10">View on map</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Full 18-Hub Sortable / Filterable Status Table -->
+    <section id="hub-table" aria-labelledby="table-heading">
+      <div class="section-head">
+        <div>
+          <p class="section-eyebrow">Complete Registry</p>
+          <h2 class="section-title" id="table-heading">All 18 Phase 2 Charging Hubs</h2>
+          <p class="section-sub">Click any column header to sort. Filter by district, rollout stage, power tier, or keyword across site names, contractors, and field notes.</p>
+        </div>
+      </div>
+
+      <div class="table-shell">
+        <div class="table-controls" role="region" aria-label="Table filters">
+          <div class="table-controls-group">
+            <label class="sr-only" for="table-search">Search hubs</label>
+            <input id="table-search" class="control-input search-input" type="search" placeholder="Search hub, ID, contractor, or notes…">
+
+            <label class="sr-only" for="table-district">Filter by district</label>
+            <select id="table-district" class="control-select">
+              <option value="All">All districts</option>
+              <option value="Cedar Hill">Cedar Hill</option>
+              <option value="Northgate">Northgate</option>
+              <option value="Riverfront">Riverfront</option>
+              <option value="Eastport">Eastport</option>
+              <option value="Old Mill">Old Mill</option>
+              <option value="South Commons">South Commons</option>
+            </select>
+
+            <label class="sr-only" for="table-status">Filter by status</label>
+            <select id="table-status" class="control-select">
+              <option value="All">All statuses</option>
+              <option value="Operational">Operational</option>
+              <option value="Construction">Construction</option>
+              <option value="Permitting">Permitting</option>
+              <option value="Delayed">Delayed</option>
+            </select>
+
+            <label class="sr-only" for="table-power">Filter by power tier</label>
+            <select id="table-power" class="control-select">
+              <option value="All">All power tiers</option>
+              <option value="150">150 kW</option>
+              <option value="350">350 kW</option>
+            </select>
+          </div>
+
+          <button type="button" class="btn-secondary" id="table-reset-btn">Reset filters</button>
+        </div>
+
+        <div class="table-summary-bar" id="table-summary-bar" aria-live="polite">
+          Showing 18 of 18 hubs · 124 stalls · 27.8 MW · $11.00M spent of $14.80M budget
+        </div>
+
+        <div class="table-scroll">
+          <table id="sites-table">
+            <caption>Phase 2 Public Fast-Charger Rollout hub status across Verdale as of 2026-10-20</caption>
+            <thead>
+              <tr>
+                <th scope="col" aria-sort="ascending"><button type="button" class="sort-btn" data-sort="id">ID <span class="sort-icon" aria-hidden="true">▲</span></button></th>
+                <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="name">Hub &amp; Field Notes <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="district">District <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="status">Status <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col" class="num" aria-sort="none"><button type="button" class="sort-btn" data-sort="stalls">Stalls <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col" class="num" aria-sort="none"><button type="button" class="sort-btn" data-sort="power_kw">Power <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col" class="num" aria-sort="none"><button type="button" class="sort-btn" data-sort="utilization_pct">Util. <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col" class="num" aria-sort="none"><button type="button" class="sort-btn" data-sort="spent_usd">Spent / Budget <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="target_date">Target <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="contractor">Contractor <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+                <th scope="col"><span class="sr-only">Map action</span></th>
+              </tr>
+            </thead>
+            <tbody id="sites-tbody">
+              <!-- Static pre-rendered rows for zero-JS / print resilience; hydrated & sorted by JS -->
+              <tr>
+                <td class="mono">VDL-01</td>
+                <td><span class="cell-hub-name">Northgate Transit Hub</span><span class="cell-hub-notes">Flagship solar-canopy commuter hub adjacent to Northgate Rail Concourse; peak weekday dwell 24 min.</span></td>
+                <td>Northgate</td>
+                <td><span class="status-badge status-operational"><span class="dot"></span>Operational</span></td>
+                <td class="num">8</td>
+                <td class="num">150 kW</td>
+                <td class="num">74.2%</td>
+                <td class="num">$908.5k<span class="cell-sub">of $920k (98.8%)</span></td>
+                <td class="mono">2026-06-15</td>
+                <td>Harrow Gridworks</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-01">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-02</td>
+                <td><span class="cell-hub-name">Northgate Civic Annex</span><span class="cell-hub-notes">Municipal fleet daytime overflow plus overnight neighborhood fast-charging.</span></td>
+                <td>Northgate</td>
+                <td><span class="status-badge status-operational"><span class="dot"></span>Operational</span></td>
+                <td class="num">6</td>
+                <td class="num">150 kW</td>
+                <td class="num">61.8%</td>
+                <td class="num">$671.2k<span class="cell-sub">of $680k (98.7%)</span></td>
+                <td class="mono">2026-07-01</td>
+                <td>Cairn Power Systems</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-02">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-03</td>
+                <td><span class="cell-hub-name">Kestrel Parkway Plaza</span><span class="cell-hub-notes">Pad pouring complete; liquid-cooled dispenser cabinets scheduled for Week 45 delivery.</span></td>
+                <td>Northgate</td>
+                <td><span class="status-badge status-construction"><span class="dot"></span>Construction</span></td>
+                <td class="num">6</td>
+                <td class="num">350 kW</td>
+                <td class="num">—</td>
+                <td class="num">$530.0k<span class="cell-sub">of $840k (63.1%)</span></td>
+                <td class="mono">2026-12-10</td>
+                <td>Bramble Civil</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-03">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-04</td>
+                <td><span class="cell-hub-name">Cedar Ridge Park &amp; Ride</span><span class="cell-hub-notes">Serves northwest ridge commuters and trailhead visitors; 99.4% charger uptime.</span></td>
+                <td>Cedar Hill</td>
+                <td><span class="status-badge status-operational"><span class="dot"></span>Operational</span></td>
+                <td class="num">6</td>
+                <td class="num">150 kW</td>
+                <td class="num">52.4%</td>
+                <td class="num">$644.0k<span class="cell-sub">of $650k (99.1%)</span></td>
+                <td class="mono">2026-05-20</td>
+                <td>Harrow Gridworks</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-04">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-05</td>
+                <td><span class="cell-hub-name">Cedar Hill Medical Campus</span><span class="cell-hub-notes">Dedicated two ADA pull-through bays near outpatient pavilion west entrance.</span></td>
+                <td>Cedar Hill</td>
+                <td><span class="status-badge status-operational"><span class="dot"></span>Operational</span></td>
+                <td class="num">8</td>
+                <td class="num">150 kW</td>
+                <td class="num">68.9%</td>
+                <td class="num">$861.4k<span class="cell-sub">of $870k (99.0%)</span></td>
+                <td class="mono">2026-08-05</td>
+                <td>Linden Volt Works</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-05">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-06</td>
+                <td><span class="cell-hub-name">Westcrest Overlook Lot</span><span class="cell-hub-notes">Hillside retaining wall review pending final geotechnical sign-off.</span></td>
+                <td>Cedar Hill</td>
+                <td><span class="status-badge status-permitting"><span class="dot"></span>Permitting</span></td>
+                <td class="num">4</td>
+                <td class="num">150 kW</td>
+                <td class="num">—</td>
+                <td class="num">$92.0k<span class="cell-sub">of $490k (18.8%)</span></td>
+                <td class="mono">2027-02-18</td>
+                <td>Alder Trenching &amp; Utility</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-06">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-07</td>
+                <td><span class="cell-hub-name">Riverfront Promenade</span><span class="cell-hub-notes">Active conduit trenching and transformer pad commissioning along north embankment.</span></td>
+                <td>Riverfront</td>
+                <td><span class="status-badge status-construction"><span class="dot"></span>Construction</span></td>
+                <td class="num">6</td>
+                <td class="num">150 kW</td>
+                <td class="num">—</td>
+                <td class="num">$485.0k<span class="cell-sub">of $790k (61.4%)</span></td>
+                <td class="mono">2026-11-30</td>
+                <td>Bramble Civil</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-07">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-08</td>
+                <td><span class="cell-hub-name">Foundry Bridge Station</span><span class="cell-hub-notes">Highest-throughput corridor hub in downtown Verdale; battery-buffered peak shaving active.</span></td>
+                <td>Riverfront</td>
+                <td><span class="status-badge status-operational"><span class="dot"></span>Operational</span></td>
+                <td class="num">8</td>
+                <td class="num">350 kW</td>
+                <td class="num">81.5%</td>
+                <td class="num">$1,068.0k<span class="cell-sub">of $1,080k (98.9%)</span></td>
+                <td class="mono">2026-07-22</td>
+                <td>Cairn Power Systems</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-08">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-09</td>
+                <td><span class="cell-hub-name">Southbank Market Deck</span><span class="cell-hub-notes">Ground-level public market bays with dynamic TOU pricing display.</span></td>
+                <td>Riverfront</td>
+                <td><span class="status-badge status-operational"><span class="dot"></span>Operational</span></td>
+                <td class="num">6</td>
+                <td class="num">150 kW</td>
+                <td class="num">59.3%</td>
+                <td class="num">$663.0k<span class="cell-sub">of $670k (99.0%)</span></td>
+                <td class="mono">2026-09-02</td>
+                <td>Linden Volt Works</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-09">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-10</td>
+                <td><span class="cell-hub-name">Eastport Freight &amp; Fleet Yard</span><span class="cell-hub-notes">Civil &amp; 350 kW pull-through bays built; awaiting 13.8 kV feeder breaker from Eastport Substation.</span></td>
+                <td>Eastport</td>
+                <td><span class="status-badge status-delayed"><span class="dot"></span>Delayed</span></td>
+                <td class="num">10</td>
+                <td class="num">350 kW</td>
+                <td class="num">—</td>
+                <td class="num">$1,060.0k<span class="cell-sub">of $1,340k (79.1%)</span></td>
+                <td class="mono">2027-01-15</td>
+                <td>Harrow Gridworks</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-10">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-11</td>
+                <td><span class="cell-hub-name">Harbor Ferry Terminal</span><span class="cell-hub-notes">Marine-grade stainless pedestals serving passenger ferry parkers and harbor taxis.</span></td>
+                <td>Eastport</td>
+                <td><span class="status-badge status-operational"><span class="dot"></span>Operational</span></td>
+                <td class="num">8</td>
+                <td class="num">150 kW</td>
+                <td class="num">66.4%</td>
+                <td class="num">$884.0k<span class="cell-sub">of $890k (99.3%)</span></td>
+                <td class="mono">2026-06-30</td>
+                <td>Cairn Power Systems</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-11">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-12</td>
+                <td><span class="cell-hub-name">Eastport Logistics Basin</span><span class="cell-hub-notes">Medium-duty drayage depot with dual pantograph-ready pull-through lanes.</span></td>
+                <td>Eastport</td>
+                <td><span class="status-badge status-construction"><span class="dot"></span>Construction</span></td>
+                <td class="num">12</td>
+                <td class="num">350 kW</td>
+                <td class="num">—</td>
+                <td class="num">$920.0k<span class="cell-sub">of $1,400k (65.7%)</span></td>
+                <td class="mono">2026-12-22</td>
+                <td>Alder Trenching &amp; Utility</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-12">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-13</td>
+                <td><span class="cell-hub-name">Old Mill Commons</span><span class="cell-hub-notes">Adaptive-reuse brick mill courtyard with muted architectural canopy.</span></td>
+                <td>Old Mill</td>
+                <td><span class="status-badge status-operational"><span class="dot"></span>Operational</span></td>
+                <td class="num">6</td>
+                <td class="num">150 kW</td>
+                <td class="num">48.7%</td>
+                <td class="num">$635.0k<span class="cell-sub">of $640k (99.2%)</span></td>
+                <td class="mono">2026-08-19</td>
+                <td>Linden Volt Works</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-13">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-14</td>
+                <td><span class="cell-hub-name">Canal Street Depot</span><span class="cell-hub-notes">Sub-base compaction finished; switchgear enclosure anchored.</span></td>
+                <td>Old Mill</td>
+                <td><span class="status-badge status-construction"><span class="dot"></span>Construction</span></td>
+                <td class="num">6</td>
+                <td class="num">150 kW</td>
+                <td class="num">—</td>
+                <td class="num">$395.0k<span class="cell-sub">of $690k (57.2%)</span></td>
+                <td class="mono">2026-12-05</td>
+                <td>Bramble Civil</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-14">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-15</td>
+                <td><span class="cell-hub-name">Tannery Row Lot</span><span class="cell-hub-notes">Historic district curb-cut and lighting setback approval scheduled Nov 12.</span></td>
+                <td>Old Mill</td>
+                <td><span class="status-badge status-permitting"><span class="dot"></span>Permitting</span></td>
+                <td class="num">4</td>
+                <td class="num">150 kW</td>
+                <td class="num">—</td>
+                <td class="num">$84.0k<span class="cell-sub">of $470k (17.9%)</span></td>
+                <td class="mono">2027-03-01</td>
+                <td>Alder Trenching &amp; Utility</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-15">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-16</td>
+                <td><span class="cell-hub-name">South Commons Stadium</span><span class="cell-hub-notes">Event-surge microgrid tie-in underway; concrete bollards installed.</span></td>
+                <td>South Commons</td>
+                <td><span class="status-badge status-construction"><span class="dot"></span>Construction</span></td>
+                <td class="num">10</td>
+                <td class="num">350 kW</td>
+                <td class="num">—</td>
+                <td class="num">$710.0k<span class="cell-sub">of $1,190k (59.7%)</span></td>
+                <td class="mono">2026-12-18</td>
+                <td>Harrow Gridworks</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-16">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-17</td>
+                <td><span class="cell-hub-name">Meadowbrook Junction</span><span class="cell-hub-notes">Delayed 7 weeks due to step-down transformer lead time from regional supplier.</span></td>
+                <td>South Commons</td>
+                <td><span class="status-badge status-delayed"><span class="dot"></span>Delayed</span></td>
+                <td class="num">6</td>
+                <td class="num">150 kW</td>
+                <td class="num">—</td>
+                <td class="num">$310.0k<span class="cell-sub">of $710k (43.7%)</span></td>
+                <td class="mono">2027-01-28</td>
+                <td>Cairn Power Systems</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-17">Map</button></td>
+              </tr>
+              <tr>
+                <td class="mono">VDL-18</td>
+                <td><span class="cell-hub-name">Southgate Greenway Hub</span><span class="cell-hub-notes">Environmental stormwater bioswale permit under final municipal review.</span></td>
+                <td>South Commons</td>
+                <td><span class="status-badge status-permitting"><span class="dot"></span>Permitting</span></td>
+                <td class="num">4</td>
+                <td class="num">150 kW</td>
+                <td class="num">—</td>
+                <td class="num">$76.0k<span class="cell-sub">of $480k (15.8%)</span></td>
+                <td class="mono">2027-03-15</td>
+                <td>Linden Volt Works</td>
+                <td><button type="button" class="locate-btn js-locate" data-locate="VDL-18">Map</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Data Export & Verbatim Prompt -->
+    <section id="data-provenance" aria-labelledby="data-heading">
+      <div class="panel data-card">
+        <div>
+          <h2 id="data-heading">Source Dataset (Sample Data)</h2>
+          <p>All 18 hub records, 6 district centroids, 1600×1000 map coordinates, budget figures, and field notes for Verdale Phase 2 as of 2026-10-20.</p>
+          <span class="source-tag" id="data-source-note">Source: assets/rollout-sites.json</span>
+        </div>
+        <div class="data-actions">
+          <a class="btn-download" href="assets/rollout-sites.json" download="rollout-sites.json">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 2v8m0 0L4.75 6.75M8 10l3.25-3.25M2.5 12.5h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Download rollout-sites.json
+          </a>
+        </div>
+      </div>
+
+      <div class="prompt-card">
+        <h2>Prompt (Verbatim)</h2>
+        <blockquote class="prompt-verbatim">Write a Waymark field rollout report for the **Verdale Municipal Mobility Authority** covering the **Phase 2 Public Fast-Charger Rollout** (as of 2026-10-20) across the fictional city of **Verdale** (`assets/rollout-sites.json`: 18 hubs, 124 stalls, $14.8M budget across 6 districts — 8 Operational, 5 Construction, 3 Permitting, 2 Delayed). Include: an answer-first status summary with budget and stall KPIs, an interactive Leaflet map using `L.CRS.Simple` over the custom city basemap (`assets/verdale-map.webp`, 1600×1000) with status-colored markers, district/status filters, and popups, featured site photography/illustrations (`assets/site-northgate.webp`, `assets/site-riverfront.webp`, `assets/site-eastport.webp`) for the three highlighted hubs, a sortable/filterable status table of all 18 hubs, and a link to download the raw JSON dataset (`assets/rollout-sites.json`). Label it clearly as "Sample data" near the top, and include this prompt verbatim at the end.</blockquote>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  const DATA_URL = "assets/rollout-sites.json";
+  const BASEMAP_URL = "assets/verdale-map.webp";
+  const SITE_IMAGES = {
+    "VDL-01": "assets/site-northgate.webp",
+    "VDL-07": "assets/site-riverfront.webp",
+    "VDL-10": "assets/site-eastport.webp"
+  };
+
+  const FALLBACK_DATA = {
+    "city": "Verdale",
+    "authority": "Verdale Municipal Mobility Authority",
+    "program": "Phase 2 Public Fast-Charger Rollout",
+    "as_of": "2026-10-20",
+    "map_bounds": { "width": 1600, "height": 1000 },
+    "districts": [
+      { "id": "cedar-hill", "name": "Cedar Hill", "label_x": 270, "label_y": 240, "accent": "#4d7c0f" },
+      { "id": "northgate", "name": "Northgate", "label_x": 755, "label_y": 205, "accent": "#0f766e" },
+      { "id": "riverfront", "name": "Riverfront", "label_x": 775, "label_y": 465, "accent": "#0369a1" },
+      { "id": "eastport", "name": "Eastport", "label_x": 1165, "label_y": 325, "accent": "#1d4ed8" },
+      { "id": "old-mill", "name": "Old Mill", "label_x": 320, "label_y": 735, "accent": "#b45309" },
+      { "id": "south-commons", "name": "South Commons", "label_x": 850, "label_y": 775, "accent": "#6d28d9" }
+    ],
+    "sites": [
+      { "id": "VDL-01", "name": "Northgate Transit Hub", "district": "Northgate", "map_x": 660, "map_y": 175, "status": "Operational", "stalls": 8, "power_kw": 150, "utilization_pct": 74.2, "budget_usd": 920000, "spent_usd": 908500, "target_date": "2026-06-15", "contractor": "Harrow Gridworks", "notes": "Flagship solar-canopy commuter hub adjacent to Northgate Rail Concourse; peak weekday dwell 24 min.", "image": "assets/site-northgate.webp" },
+      { "id": "VDL-02", "name": "Northgate Civic Annex", "district": "Northgate", "map_x": 845, "map_y": 155, "status": "Operational", "stalls": 6, "power_kw": 150, "utilization_pct": 61.8, "budget_usd": 680000, "spent_usd": 671200, "target_date": "2026-07-01", "contractor": "Cairn Power Systems", "notes": "Municipal fleet daytime overflow plus overnight neighborhood fast-charging.", "image": null },
+      { "id": "VDL-03", "name": "Kestrel Parkway Plaza", "district": "Northgate", "map_x": 580, "map_y": 285, "status": "Construction", "stalls": 6, "power_kw": 350, "utilization_pct": null, "budget_usd": 840000, "spent_usd": 530000, "target_date": "2026-12-10", "contractor": "Bramble Civil", "notes": "Pad pouring complete; liquid-cooled dispenser cabinets scheduled for Week 45 delivery.", "image": null },
+      { "id": "VDL-04", "name": "Cedar Ridge Park & Ride", "district": "Cedar Hill", "map_x": 215, "map_y": 185, "status": "Operational", "stalls": 6, "power_kw": 150, "utilization_pct": 52.4, "budget_usd": 650000, "spent_usd": 644000, "target_date": "2026-05-20", "contractor": "Harrow Gridworks", "notes": "Serves northwest ridge commuters and trailhead visitors; 99.4% charger uptime.", "image": null },
+      { "id": "VDL-05", "name": "Cedar Hill Medical Campus", "district": "Cedar Hill", "map_x": 385, "map_y": 295, "status": "Operational", "stalls": 8, "power_kw": 150, "utilization_pct": 68.9, "budget_usd": 870000, "spent_usd": 861400, "target_date": "2026-08-05", "contractor": "Linden Volt Works", "notes": "Dedicated two ADA pull-through bays near outpatient pavilion west entrance.", "image": null },
+      { "id": "VDL-06", "name": "Westcrest Overlook Lot", "district": "Cedar Hill", "map_x": 165, "map_y": 350, "status": "Permitting", "stalls": 4, "power_kw": 150, "utilization_pct": null, "budget_usd": 490000, "spent_usd": 92000, "target_date": "2027-02-18", "contractor": "Alder Trenching & Utility", "notes": "Hillside retaining wall review pending final geotechnical sign-off.", "image": null },
+      { "id": "VDL-07", "name": "Riverfront Promenade", "district": "Riverfront", "map_x": 695, "map_y": 405, "status": "Construction", "stalls": 6, "power_kw": 150, "utilization_pct": null, "budget_usd": 790000, "spent_usd": 485000, "target_date": "2026-11-30", "contractor": "Bramble Civil", "notes": "Active conduit trenching and transformer pad commissioning along north embankment.", "image": "assets/site-riverfront.webp" },
+      { "id": "VDL-08", "name": "Foundry Bridge Station", "district": "Riverfront", "map_x": 885, "map_y": 395, "status": "Operational", "stalls": 8, "power_kw": 350, "utilization_pct": 81.5, "budget_usd": 1080000, "spent_usd": 1068000, "target_date": "2026-07-22", "contractor": "Cairn Power Systems", "notes": "Highest-throughput corridor hub in downtown Verdale; battery-buffered peak shaving active.", "image": null },
+      { "id": "VDL-09", "name": "Southbank Market Deck", "district": "Riverfront", "map_x": 635, "map_y": 605, "status": "Operational", "stalls": 6, "power_kw": 150, "utilization_pct": 59.3, "budget_usd": 670000, "spent_usd": 663000, "target_date": "2026-09-02", "contractor": "Linden Volt Works", "notes": "Ground-level public market bays with dynamic TOU pricing display.", "image": null },
+      { "id": "VDL-10", "name": "Eastport Freight & Fleet Yard", "district": "Eastport", "map_x": 1150, "map_y": 280, "status": "Delayed", "stalls": 10, "power_kw": 350, "utilization_pct": null, "budget_usd": 1340000, "spent_usd": 1060000, "target_date": "2027-01-15", "contractor": "Harrow Gridworks", "notes": "Civil & 350 kW pull-through bays built; awaiting 13.8 kV feeder breaker from Eastport Substation.", "image": "assets/site-eastport.webp" },
+      { "id": "VDL-11", "name": "Harbor Ferry Terminal", "district": "Eastport", "map_x": 1270, "map_y": 185, "status": "Operational", "stalls": 8, "power_kw": 150, "utilization_pct": 66.4, "budget_usd": 890000, "spent_usd": 884000, "target_date": "2026-06-30", "contractor": "Cairn Power Systems", "notes": "Marine-grade stainless pedestals serving passenger ferry parkers and harbor taxis.", "image": null },
+      { "id": "VDL-12", "name": "Eastport Logistics Basin", "district": "Eastport", "map_x": 1125, "map_y": 730, "status": "Construction", "stalls": 12, "power_kw": 350, "utilization_pct": null, "budget_usd": 1400000, "spent_usd": 920000, "target_date": "2026-12-22", "contractor": "Alder Trenching & Utility", "notes": "Medium-duty drayage depot with dual pantograph-ready pull-through lanes.", "image": null },
+      { "id": "VDL-13", "name": "Old Mill Commons", "district": "Old Mill", "map_x": 360, "map_y": 650, "status": "Operational", "stalls": 6, "power_kw": 150, "utilization_pct": 48.7, "budget_usd": 640000, "spent_usd": 635000, "target_date": "2026-08-19", "contractor": "Linden Volt Works", "notes": "Adaptive-reuse brick mill courtyard with muted architectural canopy.", "image": null },
+      { "id": "VDL-14", "name": "Canal Street Depot", "district": "Old Mill", "map_x": 200, "map_y": 745, "status": "Construction", "stalls": 6, "power_kw": 150, "utilization_pct": null, "budget_usd": 690000, "spent_usd": 395000, "target_date": "2026-12-05", "contractor": "Bramble Civil", "notes": "Sub-base compaction finished; switchgear enclosure anchored.", "image": null },
+      { "id": "VDL-15", "name": "Tannery Row Lot", "district": "Old Mill", "map_x": 455, "map_y": 815, "status": "Permitting", "stalls": 4, "power_kw": 150, "utilization_pct": null, "budget_usd": 470000, "spent_usd": 84000, "target_date": "2027-03-01", "contractor": "Alder Trenching & Utility", "notes": "Historic district curb-cut and lighting setback approval scheduled Nov 12.", "image": null },
+      { "id": "VDL-16", "name": "South Commons Stadium", "district": "South Commons", "map_x": 860, "map_y": 715, "status": "Construction", "stalls": 10, "power_kw": 350, "utilization_pct": null, "budget_usd": 1190000, "spent_usd": 710000, "target_date": "2026-12-18", "contractor": "Harrow Gridworks", "notes": "Event-surge microgrid tie-in underway; concrete bollards installed.", "image": null },
+      { "id": "VDL-17", "name": "Meadowbrook Junction", "district": "South Commons", "map_x": 700, "map_y": 835, "status": "Delayed", "stalls": 6, "power_kw": 150, "utilization_pct": null, "budget_usd": 710000, "spent_usd": 310000, "target_date": "2027-01-28", "contractor": "Cairn Power Systems", "notes": "Delayed 7 weeks due to step-down transformer lead time from regional supplier.", "image": null },
+      { "id": "VDL-18", "name": "Southgate Greenway Hub", "district": "South Commons", "map_x": 985, "map_y": 850, "status": "Permitting", "stalls": 4, "power_kw": 150, "utilization_pct": null, "budget_usd": 480000, "spent_usd": 76000, "target_date": "2027-03-15", "contractor": "Linden Volt Works", "notes": "Environmental stormwater bioswale permit under final municipal review.", "image": null }
+    ]
+  };
+
+  const STATUS_ORDER = {
+    "Operational": 1,
+    "Construction": 2,
+    "Permitting": 3,
+    "Delayed": 4
+  };
+
+  const STATUS_CLASS = {
+    "Operational": "status-operational",
+    "Construction": "status-construction",
+    "Permitting": "status-permitting",
+    "Delayed": "status-delayed"
+  };
+
+  const MARKER_CLASS = {
+    "Operational": "is-operational",
+    "Construction": "is-construction",
+    "Permitting": "is-permitting",
+    "Delayed": "is-delayed"
+  };
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtK(usd) {
+    return "$" + (usd / 1000).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "k";
+  }
+
+  function fmtM(usd) {
+    return "$" + (usd / 1000000).toFixed(2) + "M";
+  }
+
+  function fmtCompactBudget(usd) {
+    return "$" + (usd / 1000).toLocaleString("en-US", { maximumFractionDigits: 0 }) + "k";
+  }
+
+  function getSiteImage(site) {
+    if (Object.prototype.hasOwnProperty.call(SITE_IMAGES, site.id)) {
+      return SITE_IMAGES[site.id];
+    }
+    return site.image || null;
+  }
+
+  async function loadDataset() {
+    const noteEl = document.getElementById("data-source-note");
+    if (window.location.protocol === "file:") {
+      if (noteEl) noteEl.textContent = "Source: embedded offline snapshot (assets/rollout-sites.json)";
+      return FALLBACK_DATA;
+    }
+    try {
+      const resp = await fetch(DATA_URL, { cache: "no-cache" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const parsed = await resp.json();
+      if (!parsed || !Array.isArray(parsed.sites)) throw new Error("Unexpected schema");
+      if (noteEl) noteEl.textContent = "Source: live fetch from assets/rollout-sites.json";
+      return parsed;
+    } catch (_err) {
+      if (noteEl) noteEl.textContent = "Source: embedded fallback snapshot (assets/rollout-sites.json)";
+      return FALLBACK_DATA;
+    }
+  }
+
+  function renderSummary(data) {
+    const sites = data.sites;
+    const totalHubs = sites.length;
+    const totalStalls = sites.reduce((a, s) => a + s.stalls, 0);
+    const totalBudget = sites.reduce((a, s) => a + s.budget_usd, 0);
+    const totalSpent = sites.reduce((a, s) => a + s.spent_usd, 0);
+    const totalMW = sites.reduce((a, s) => a + (s.stalls * s.power_kw) / 1000, 0);
+
+    const byStatus = { Operational: [], Construction: [], Permitting: [], Delayed: [] };
+    sites.forEach((s) => {
+      if (byStatus[s.status]) byStatus[s.status].push(s);
+    });
+
+    const opHubs = byStatus.Operational.length;
+    const opStalls = byStatus.Operational.reduce((a, s) => a + s.stalls, 0);
+    const opMW = byStatus.Operational.reduce((a, s) => a + (s.stalls * s.power_kw) / 1000, 0);
+    const opWeightedUtil = opStalls > 0
+      ? byStatus.Operational.reduce((a, s) => a + (s.utilization_pct || 0) * s.stalls, 0) / opStalls
+      : 0;
+    const peakSite = byStatus.Operational.reduce((best, s) => (!best || (s.utilization_pct || 0) > (best.utilization_pct || 0) ? s : best), null);
+
+    const hubsPct = totalHubs ? (opHubs / totalHubs) * 100 : 0;
+    const stallsPct = totalStalls ? (opStalls / totalStalls) * 100 : 0;
+    const spentPct = totalBudget ? (totalSpent / totalBudget) * 100 : 0;
+
+    document.getElementById("kpi-hubs").innerHTML = opHubs + ' <span class="kpi-denom">/ ' + totalHubs + "</span>";
+    document.getElementById("kpi-hubs-detail").textContent =
+      hubsPct.toFixed(1) + "% complete · " +
+      byStatus.Construction.length + " build · " +
+      byStatus.Permitting.length + " permit · " +
+      byStatus.Delayed.length + " delayed";
+    document.getElementById("kpi-hubs-bar").style.width = hubsPct.toFixed(1) + "%";
+
+    document.getElementById("kpi-stalls").innerHTML = opStalls + ' <span class="kpi-denom">/ ' + totalStalls + "</span>";
+    document.getElementById("kpi-stalls-detail").textContent =
+      stallsPct.toFixed(1) + "% live · " + opMW.toFixed(1) + " MW of " + totalMW.toFixed(1) + " MW planned";
+    document.getElementById("kpi-stalls-bar").style.width = stallsPct.toFixed(1) + "%";
+
+    document.getElementById("kpi-budget").innerHTML = fmtM(totalSpent) + ' <span class="kpi-denom">/ $' + (totalBudget / 1e6).toFixed(1) + "M</span>";
+    document.getElementById("kpi-budget-detail").textContent =
+      spentPct.toFixed(1) + "% drawn · " + fmtM(totalBudget - totalSpent) + " remaining across " + (totalHubs - opHubs) + " sites";
+    document.getElementById("kpi-budget-bar").style.width = spentPct.toFixed(1) + "%";
+
+    document.getElementById("kpi-util").textContent = opWeightedUtil.toFixed(1) + "%";
+    document.getElementById("kpi-util-detail").textContent =
+      "Stall-weighted (" + opHubs + " hubs)" + (peakSite ? " · Peak " + peakSite.utilization_pct.toFixed(1) + "% (" + peakSite.id + ")" : "");
+    document.getElementById("kpi-util-bar").style.width = opWeightedUtil.toFixed(1) + "%";
+
+    // Pill counts
+    document.getElementById("pill-count-all").textContent = String(totalHubs);
+    document.getElementById("pill-count-op").textContent = String(byStatus.Operational.length);
+    document.getElementById("pill-count-con").textContent = String(byStatus.Construction.length);
+    document.getElementById("pill-count-per").textContent = String(byStatus.Permitting.length);
+    document.getElementById("pill-count-del").textContent = String(byStatus.Delayed.length);
+
+    // Stacked bar proportions
+    const conStalls = byStatus.Construction.reduce((a, s) => a + s.stalls, 0);
+    const delStalls = byStatus.Delayed.reduce((a, s) => a + s.stalls, 0);
+    const perStalls = byStatus.Permitting.reduce((a, s) => a + s.stalls, 0);
+    document.getElementById("seg-op").style.width = ((opStalls / totalStalls) * 100).toFixed(2) + "%";
+    document.getElementById("seg-con").style.width = ((conStalls / totalStalls) * 100).toFixed(2) + "%";
+    document.getElementById("seg-del").style.width = ((delStalls / totalStalls) * 100).toFixed(2) + "%";
+    document.getElementById("seg-per").style.width = ((perStalls / totalStalls) * 100).toFixed(2) + "%";
+  }
+
+  function initApp(data) {
+    const sites = data.sites;
+    const mapWidth = (data.map_bounds && data.map_bounds.width) || 1600;
+    const mapHeight = (data.map_bounds && data.map_bounds.height) || 1000;
+    const bounds = [[0, 0], [mapHeight, mapWidth]];
+
+    renderSummary(data);
+
+    // State
+    const mapState = { status: "All", district: "All" };
+    const tableState = { search: "", district: "All", status: "All", power: "All", sortKey: "id", sortDir: "asc" };
+
+    // Map setup
+    let map = null;
+    const markersById = new Map();
+    let markerLayer = null;
+
+    const mapContainer = document.getElementById("rollout-map");
+    if (typeof window.L !== "undefined") {
+      map = window.L.map("rollout-map", {
+        crs: window.L.CRS.Simple,
+        minZoom: -2.5,
+        maxZoom: 2,
+        zoomSnap: 0.25,
+        zoomDelta: 0.5,
+        maxBounds: [[-100, -100], [mapHeight + 100, mapWidth + 100]],
+        maxBoundsViscosity: 0.85,
+        attributionControl: false
+      });
+
+      window.L.imageOverlay(BASEMAP_URL, bounds, {
+        alt: "Verdale custom municipal basemap"
+      }).addTo(map);
+
+      markerLayer = window.L.layerGroup().addTo(map);
+      map.fitBounds(bounds, { padding: [14, 14] });
+
+      // Keep basemap framed cleanly on viewport resize
+      let resizeTimer = null;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          if (map) map.invalidateSize();
+        }, 120);
+      });
+    } else if (mapContainer) {
+      mapContainer.innerHTML =
+        '<img class="map-fallback-img" src="' + escapeHtml(BASEMAP_URL) +
+        '" width="1600" height="1000" alt="Verdale custom municipal basemap (static fallback)">';
+    }
+
+    function buildPopupHtml(site) {
+      const imgUrl = getSiteImage(site);
+      const drawPct = site.budget_usd ? ((site.spent_usd / site.budget_usd) * 100).toFixed(1) : "0.0";
+      const badgeCls = STATUS_CLASS[site.status] || "status-permitting";
+      const utilStr = site.utilization_pct != null ? site.utilization_pct.toFixed(1) + "%" : "Pre-launch";
+
+      let html = "";
+      if (imgUrl) {
+        html += '<img class="popup-img" src="' + escapeHtml(imgUrl) + '" width="800" height="500" alt="' + escapeHtml(site.name) + ' site view">';
+      }
+      html += '<div class="popup-card">';
+      html += '<div class="popup-top"><span class="popup-id">' + escapeHtml(site.id) + '</span>' +
+              '<span class="status-badge ' + badgeCls + '"><span class="dot"></span>' + escapeHtml(site.status) + '</span></div>';
+      html += '<h3 class="popup-title">' + escapeHtml(site.name) + '</h3>';
+      html += '<p class="popup-district">' + escapeHtml(site.district) + ' · ' + escapeHtml(site.contractor) + '</p>';
+      html += '<div class="popup-grid">';
+      html += '<div class="popup-metric"><span>Capacity</span><strong>' + site.stalls + ' × ' + site.power_kw + ' kW</strong></div>';
+      html += '<div class="popup-metric"><span>Utilization</span><strong>' + escapeHtml(utilStr) + '</strong></div>';
+      html += '<div class="popup-metric"><span>Spent / Budget</span><strong>' + escapeHtml(fmtK(site.spent_usd)) + ' / ' + escapeHtml(fmtCompactBudget(site.budget_usd)) + ' (' + drawPct + '%)</strong></div>';
+      html += '<div class="popup-metric"><span>Target Date</span><strong>' + escapeHtml(site.target_date) + '</strong></div>';
+      html += '</div>';
+      html += '<p class="popup-notes">' + escapeHtml(site.notes) + '</p>';
+      html += '</div>';
+      return html;
+    }
+
+    function renderMapMarkers() {
+      const filtered = sites.filter((s) => {
+        if (mapState.status !== "All" && s.status !== mapState.status) return false;
+        if (mapState.district !== "All" && s.district !== mapState.district) return false;
+        return true;
+      });
+
+      const stallSum = filtered.reduce((a, s) => a + s.stalls, 0);
+      const summaryEl = document.getElementById("map-visible-summary");
+      if (summaryEl) {
+        summaryEl.textContent = "Showing " + filtered.length + " of " + sites.length + " hubs · " + stallSum + " stalls";
+      }
+
+      if (!map || !markerLayer) return;
+      markerLayer.clearLayers();
+      markersById.clear();
+
+      filtered.forEach((site) => {
+        // CRS.Simple coordinate transform: map_y is 0..1000 top-to-bottom -> [1000 - map_y, map_x]
+        const latLng = [mapHeight - site.map_y, site.map_x];
+        const statusCls = MARKER_CLASS[site.status] || "is-permitting";
+        const photoCls = getSiteImage(site) ? " has-photo" : "";
+
+        const icon = window.L.divIcon({
+          className: "hub-marker-wrap",
+          html: '<div class="hub-marker ' + statusCls + photoCls + '" title="' +
+                escapeHtml(site.id + " " + site.name + " (" + site.status + ", " + site.stalls + " stalls)") +
+                '">' + site.stalls + "</div>",
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          popupAnchor: [0, -16]
+        });
+
+        const marker = window.L.marker(latLng, {
+          icon: icon,
+          keyboard: true,
+          title: site.id + " — " + site.name + " (" + site.status + ")"
+        });
+        marker.bindPopup(buildPopupHtml(site), { maxWidth: 300, minWidth: 260 });
+        marker.addTo(markerLayer);
+        markersById.set(site.id, { marker, latLng });
+      });
+    }
+
+    function focusSiteOnMap(siteId) {
+      const mapSection = document.getElementById("map-section");
+      if (mapSection) {
+        mapSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      if (!map) return;
+
+      // If currently filtered out, reset map filters so the requested site is visible
+      if (!markersById.has(siteId)) {
+        mapState.status = "All";
+        mapState.district = "All";
+        syncMapControlsUI();
+        renderMapMarkers();
+      }
+
+      const entry = markersById.get(siteId);
+      if (entry) {
+        map.invalidateSize();
+        const targetZoom = Math.max(map.getZoom(), 0.25);
+        map.setView(entry.latLng, targetZoom, { animate: true });
+        entry.marker.openPopup();
+      }
+    }
+
+    function syncMapControlsUI() {
+      document.querySelectorAll("#map-status-pills .pill-btn").forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.status === mapState.status ? "true" : "false");
+      });
+      const distSelect = document.getElementById("map-district-select");
+      if (distSelect) distSelect.value = mapState.district;
+    }
+
+    // Bind map filter controls
+    document.querySelectorAll("#map-status-pills .pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        mapState.status = btn.dataset.status || "All";
+        syncMapControlsUI();
+        renderMapMarkers();
+      });
+    });
+
+    const mapDistrictSelect = document.getElementById("map-district-select");
+    if (mapDistrictSelect) {
+      mapDistrictSelect.addEventListener("change", (e) => {
+        mapState.district = e.target.value;
+        renderMapMarkers();
+      });
+    }
+
+    const mapResetBtn = document.getElementById("map-reset-btn");
+    if (mapResetBtn) {
+      mapResetBtn.addEventListener("click", () => {
+        mapState.status = "All";
+        mapState.district = "All";
+        syncMapControlsUI();
+        renderMapMarkers();
+        if (map) {
+          map.closePopup();
+          map.fitBounds(bounds, { padding: [14, 14] });
+        }
+      });
+    }
+
+    // District summary cards act as quick map filter shortcuts
+    document.querySelectorAll("#district-strip .district-mini").forEach((card) => {
+      card.addEventListener("click", () => {
+        const dist = card.dataset.district;
+        if (!dist) return;
+        mapState.district = dist;
+        mapState.status = "All";
+        syncMapControlsUI();
+        renderMapMarkers();
+        const mapSection = document.getElementById("map-section");
+        if (mapSection) mapSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    // Table rendering, sorting, filtering
+    function compareSites(a, b, key, dir) {
+      const mult = dir === "asc" ? 1 : -1;
+      if (key === "status") {
+        const diff = (STATUS_ORDER[a.status] || 99) - (STATUS_ORDER[b.status] || 99);
+        return diff !== 0 ? diff * mult : a.id.localeCompare(b.id);
+      }
+      if (key === "utilization_pct") {
+        const av = a.utilization_pct;
+        const bv = b.utilization_pct;
+        if (av == null && bv == null) return a.id.localeCompare(b.id);
+        if (av == null) return 1; // Always push null/pre-launch rows to the bottom
+        if (bv == null) return -1;
+        return (av - bv) * mult;
+      }
+      if (key === "stalls" || key === "power_kw" || key === "spent_usd" || key === "budget_usd") {
+        const diff = (a[key] || 0) - (b[key] || 0);
+        return diff !== 0 ? diff * mult : a.id.localeCompare(b.id);
+      }
+      const av = String(a[key] || "");
+      const bv = String(b[key] || "");
+      const cmp = av.localeCompare(bv, undefined, { numeric: true, sensitivity: "base" });
+      return cmp !== 0 ? cmp * mult : a.id.localeCompare(b.id);
+    }
+
+    function renderTable() {
+      const q = tableState.search.trim().toLowerCase();
+      const filtered = sites.filter((s) => {
+        if (tableState.district !== "All" && s.district !== tableState.district) return false;
+        if (tableState.status !== "All" && s.status !== tableState.status) return false;
+        if (tableState.power !== "All" && String(s.power_kw) !== tableState.power) return false;
+        if (q) {
+          const hay = (s.id + " " + s.name + " " + s.district + " " + s.contractor + " " + s.notes + " " + s.status).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      filtered.sort((a, b) => compareSites(a, b, tableState.sortKey, tableState.sortDir));
+
+      // Update aria-sort & arrows
+      document.querySelectorAll("#sites-table thead th").forEach((th) => {
+        const btn = th.querySelector(".sort-btn");
+        if (!btn) return;
+        const icon = btn.querySelector(".sort-icon");
+        if (btn.dataset.sort === tableState.sortKey) {
+          th.setAttribute("aria-sort", tableState.sortDir === "asc" ? "ascending" : "descending");
+          if (icon) icon.textContent = tableState.sortDir === "asc" ? "▲" : "▼";
+        } else {
+          th.setAttribute("aria-sort", "none");
+          if (icon) icon.textContent = "⇅";
+        }
+      });
+
+      const totalStalls = filtered.reduce((a, s) => a + s.stalls, 0);
+      const totalMW = filtered.reduce((a, s) => a + (s.stalls * s.power_kw) / 1000, 0);
+      const totalSpent = filtered.reduce((a, s) => a + s.spent_usd, 0);
+      const totalBudget = filtered.reduce((a, s) => a + s.budget_usd, 0);
+
+      const summaryBar = document.getElementById("table-summary-bar");
+      if (summaryBar) {
+        summaryBar.textContent =
+          "Showing " + filtered.length + " of " + sites.length + " hubs · " +
+          totalStalls + " stalls · " + totalMW.toFixed(1) + " MW · " +
+          fmtM(totalSpent) + " spent of " + fmtM(totalBudget) + " budget";
+      }
+
+      const tbody = document.getElementById("sites-tbody");
+      if (!tbody) return;
+
+      if (filtered.length === 0) {
+        tbody.innerHTML =
+          '<tr><td colspan="11" class="empty-state">No charging hubs match the current filters. Try clearing your search or resetting filters.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((s) => {
+        const badgeCls = STATUS_CLASS[s.status] || "status-permitting";
+        const drawPct = s.budget_usd ? ((s.spent_usd / s.budget_usd) * 100).toFixed(1) : "0.0";
+        const utilCell = s.utilization_pct != null ? s.utilization_pct.toFixed(1) + "%" : "—";
+        return (
+          "<tr>" +
+            '<td class="mono">' + escapeHtml(s.id) + "</td>" +
+            '<td><span class="cell-hub-name">' + escapeHtml(s.name) + '</span><span class="cell-hub-notes">' + escapeHtml(s.notes) + "</span></td>" +
+            "<td>" + escapeHtml(s.district) + "</td>" +
+            '<td><span class="status-badge ' + badgeCls + '"><span class="dot" aria-hidden="true"></span>' + escapeHtml(s.status) + "</span></td>" +
+            '<td class="num">' + s.stalls + "</td>" +
+            '<td class="num">' + s.power_kw + " kW</td>" +
+            '<td class="num">' + escapeHtml(utilCell) + "</td>" +
+            '<td class="num">' + escapeHtml(fmtK(s.spent_usd)) + '<span class="cell-sub">of ' + escapeHtml(fmtCompactBudget(s.budget_usd)) + " (" + drawPct + "%)</span></td>" +
+            '<td class="mono">' + escapeHtml(s.target_date) + "</td>" +
+            "<td>" + escapeHtml(s.contractor) + "</td>" +
+            '<td><button type="button" class="locate-btn js-locate" data-locate="' + escapeHtml(s.id) + '" aria-label="Locate ' + escapeHtml(s.name) + ' on map">Map</button></td>' +
+          "</tr>"
+        );
+      }).join("");
+    }
+
+    // Bind table sort headers
+    document.querySelectorAll("#sites-table .sort-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.sort;
+        if (!key) return;
+        if (tableState.sortKey === key) {
+          tableState.sortDir = tableState.sortDir === "asc" ? "desc" : "asc";
+        } else {
+          tableState.sortKey = key;
+          tableState.sortDir = (key === "stalls" || key === "power_kw" || key === "utilization_pct" || key === "spent_usd") ? "desc" : "asc";
+        }
+        renderTable();
+      });
+    });
+
+    // Bind table filters
+    const searchInput = document.getElementById("table-search");
+    const distSelect = document.getElementById("table-district");
+    const statusSelect = document.getElementById("table-status");
+    const powerSelect = document.getElementById("table-power");
+    const resetTableBtn = document.getElementById("table-reset-btn");
+
+    if (searchInput) searchInput.addEventListener("input", (e) => { tableState.search = e.target.value; renderTable(); });
+    if (distSelect) distSelect.addEventListener("change", (e) => { tableState.district = e.target.value; renderTable(); });
+    if (statusSelect) statusSelect.addEventListener("change", (e) => { tableState.status = e.target.value; renderTable(); });
+    if (powerSelect) powerSelect.addEventListener("change", (e) => { tableState.power = e.target.value; renderTable(); });
+    if (resetTableBtn) {
+      resetTableBtn.addEventListener("click", () => {
+        tableState.search = "";
+        tableState.district = "All";
+        tableState.status = "All";
+        tableState.power = "All";
+        tableState.sortKey = "id";
+        tableState.sortDir = "asc";
+        if (searchInput) searchInput.value = "";
+        if (distSelect) distSelect.value = "All";
+        if (statusSelect) statusSelect.value = "All";
+        if (powerSelect) powerSelect.value = "All";
+        renderTable();
+      });
+    }
+
+    // Event delegation for "View on map" / "Map" buttons (featured cards + dynamic table rows)
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest(".js-locate");
+      if (!btn) return;
+      const siteId = btn.getAttribute("data-locate");
+      if (siteId) focusSiteOnMap(siteId);
+    });
+
+    // Initial render
+    renderMapMarkers();
+    renderTable();
+  }
+
+  loadDataset().then(initApp);
+})();
+</script>
+</body>
+</html>

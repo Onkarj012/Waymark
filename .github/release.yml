@@ -1,0 +1,15 @@
+# Groups pull requests by label in the generated release notes.
+changelog:
+  categories:
+    - title: Breaking changes
+      labels: [breaking]
+    - title: Security
+      labels: [security]
+    - title: New
+      labels: [feature]
+    - title: Fixed
+      labels: [bug]
+    - title: Docs
+      labels: [docs]
+    - title: Maintenance
+      labels: ["*"]
