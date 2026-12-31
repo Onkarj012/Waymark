@@ -22,7 +22,7 @@ server before the CLI and skill.
 
    ```bash
    git fetch --tags
-   git switch --detach v0.4.0
+   git switch --detach v0.1.0
    npm ci
    ```
 

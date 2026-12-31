@@ -166,7 +166,7 @@ footer p{margin:0 0 .4rem}
       <a class="btn" href="compare.html">Same prompt, two agents</a>
     </div>
   </div>
-  <pre class="term" aria-label="Terminal example"><span class="bar" aria-hidden="true"><i></i><i></i><i></i></span><span class="d">$</span> waymark login --server https://pages.example.com
+  <pre class="term" aria-label="Terminal example"><span class="bar" aria-hidden="true"><i></i><i></i><i></i></span><span class="d">$</span> waymark login pages.example.com
 <span class="d">Open this URL to approve the device:</span>
 <span class="d">https://control.example.com/activate?code=</span><span class="h">ABCD-EFGH</span>
 <span class="d">$</span> waymark asset upload --ttl 7 --json hero.webp
@@ -284,7 +284,7 @@ footer p{margin:0 0 .4rem}
     <figcaption>The token only works on the control origin. Sending it to the content origin is refused. Misdirected hosts get HTTP 421.</figcaption>
   </figure>
   <ul class="cards" style="margin-top:2rem">
-    <li class="card"><h3>Scoped device tokens</h3><p>Each device logs in and the owner approves it in a browser. Tokens carry <code>pages:read</code> and <code>pages:write</code>, expire (90 days by default), and can be revoked. The agent never sees the admin passcode.</p></li>
+    <li class="card"><h3>Scoped device tokens</h3><p>Each device logs in and the owner approves it in a browser. Tokens carry <code>pages:read</code> and <code>pages:write</code>, end after 90 days without use, and can be removed at any time. The agent never holds the owner's sign-in.</p></li>
     <li class="card"><h3>Unguessable, not private</h3><p>Pages and assets are public to anyone with the link. Every response asks crawlers not to index it. Do not publish secrets.</p></li>
     <li class="card"><h3>Immutable assets with a sandbox CSP</h3><p>Assets are never edited in place, are served with <code>nosniff</code>, and carry a sandbox CSP so opening one directly cannot run script. Pages themselves run full JavaScript.</p></li>
     <li class="card"><h3>Hashed secrets</h3><p>The database stores only SHA-256 hashes of device and API secrets. Admin forms need a CSRF token and an exact origin match.</p></li>
@@ -312,7 +312,7 @@ footer p{margin:0 0 .4rem}
     </details>
     <details>
       <summary>Can a published page steal my token?</summary>
-      <p>Pages run on the content origin. Tokens, admin sessions, and the API only work on the control origin, and each origin refuses the other's routes with HTTP 421. Admin cookies are host-only <code>__Host-</code> cookies, and admin forms check the exact origin and a CSRF token.</p>
+      <p>Pages run on the content origin. Tokens, owner sign-in, and the API only work on the control origin, and each origin refuses the other's routes with HTTP 421. Sign-in cookies are host-only <code>__Host-</code> cookies, and sign-in forms check the exact origin and a CSRF token.</p>
     </details>
     <details>
       <summary>Is published HTML sanitized?</summary>
@@ -337,10 +337,10 @@ footer p{margin:0 0 .4rem}
     <div class="card"><h3>Cloudflare Workers + D1</h3><p>A control worker and a content worker on Cloudflare's free tier, on your own account, using <code>workers.dev</code> subdomains. No domain purchase required. Custom domains are optional.</p></div>
   </div>
   <pre class="term" style="margin-top:1.5rem" aria-label="Install and connect"><span class="d"># install the CLI (or download a prebuilt binary from GitHub Releases)</span>
-<span class="d">$</span> go install github.com/Onkarj012/Waymark/cmd/waymark@v0.4.0
+<span class="d">$</span> go install github.com/Onkarj012/Waymark/cmd/waymark@v0.1.0
 <span class="d"># add the skill for Claude Code (use --client codex for Codex)</span>
 <span class="d">$</span> waymark skill install --client claude
-<span class="d">$</span> waymark login --server https://pages.example.com
+<span class="d">$</span> waymark login pages.example.com
 <span class="d">$</span> waymark status   <span class="d"># Auth: authenticated</span></pre>
   <p class="small" style="margin:1rem 0 0">The skill installs for Claude Code and Codex. Any other agent that can run a CLI can call <code>waymark</code> directly.</p>
   <ul class="facts" aria-label="Key facts">

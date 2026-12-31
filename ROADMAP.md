@@ -3,7 +3,7 @@
 Waymark is for one owner and a few people they trust. These plans can change.
 Nothing listed here is built yet unless the [changelog](CHANGELOG.md) says so.
 
-## v0.4.x: prove what we already promise
+## v0.1.x: prove what we already promise
 
 - Restore a Cloudflare backup that holds large pages and files. Today
   Cloudflare refuses to import them.
@@ -14,13 +14,13 @@ Nothing listed here is built yet unless the [changelog](CHANGELOG.md) says so.
 - Warn when a page will outlive its images.
 - Create a token on the server without a browser, for CI and Docker.
 
-## v0.5: publish without fiddling
+## v0.2: publish without fiddling
 
 - Publish a page and its local images with one command.
 - Keep a small file beside a page's source that remembers its link, so an
   update from any computer stops if someone else changed the page.
 
-## v0.6: easy for other people to run
+## v0.3: easy for other people to run
 
 - A ready-made Docker image with each release.
 - A record of which device published each page.
@@ -30,7 +30,7 @@ Nothing listed here is built yet unless the [changelog](CHANGELOG.md) says so.
 No new features. Version 1.0 means:
 
 - Commands, JSON output, the API and stored data stay compatible until 2.0.
-- Upgrades are tested from every version since v0.4.0.
+- Upgrades are tested from every version since v0.1.0.
 - At least two people outside the project have set it up from the docs alone.
 
 ## Later, if someone needs it

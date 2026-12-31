@@ -22,7 +22,7 @@ separate addresses because published pages can run scripts.
 ```bash
 git clone https://github.com/Onkarj012/Waymark.git
 cd Waymark
-git switch --detach v0.4.0
+git switch --detach v0.1.0
 cd workers
 npm run setup
 ```

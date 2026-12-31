@@ -140,7 +140,7 @@ func (report *doctorReport) inspect(configured *client, transport *http.Client) 
 	}
 	report.add("discovery", "pass", "Control and content origins discovered.")
 	if !discovery.Assets || discovery.MaxDocumentBytes < 1_000_000 || discovery.MaxAssetBytes < 1_500_000 {
-		report.add("assets", "warn", "This server does not advertise the v0.4 asset capability and size limits; deploy the updated backend to enable asset uploads.")
+		report.add("assets", "warn", "This server does not advertise asset support and size limits; deploy the updated backend to enable asset uploads.")
 	}
 	if doctorSameOrigin(control, content) {
 		report.add("origins", "fail", "Control and content must use distinct origins.")

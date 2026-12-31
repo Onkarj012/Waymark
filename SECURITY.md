@@ -11,7 +11,7 @@ impact, and any suggested mitigation.
 
 ## Supported Versions
 
-Only the latest `v0.4.x` release is supported. There is no response-time SLA.
+Only the latest `v0.1.x` release is supported. There is no response-time SLA.
 
 ## Content Trust Model
 

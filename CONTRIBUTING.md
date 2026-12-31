@@ -92,7 +92,7 @@ change raises the middle number and a fix raises the last. Published tags never
 move. A bad release gets a new version.
 
 1. In a pull request, set the date on the version's `CHANGELOG.md` heading, for
-   example `## v0.4.1 (2027-01-15)`. Set the same version in
+   example `## v0.1.1 (2027-01-15)`. Set the same version in
    `workers/package.json` and in the install commands in the docs.
 2. Merge it and wait for the checks on `main`.
 3. Tag that commit and push only the tag:
@@ -100,8 +100,8 @@ move. A bad release gets a new version.
    ```bash
    git switch main
    git pull --ff-only
-   git tag -a v0.4.1 -m "Waymark v0.4.1"
-   git push origin v0.4.1
+   git tag -a v0.1.1 -m "Waymark v0.1.1"
+   git push origin v0.1.1
    ```
 
 4. Approve the `release` environment when the workflow asks.
