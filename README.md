@@ -1,4 +1,9 @@
-<p align="center"><img src="assets/waymark.png" alt="" width="96"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="theme/logo-dark.svg">
+    <img src="theme/logo.svg" alt="" width="96">
+  </picture>
+</p>
 
 # Waymark
 

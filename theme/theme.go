@@ -8,5 +8,5 @@ import _ "embed"
 //go:embed theme.css
 var CSS string
 
-//go:embed logo-dark.svg
+//go:embed favicon.svg
 var FaviconSVG string

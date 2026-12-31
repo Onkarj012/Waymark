@@ -27,6 +27,7 @@
 
 ### Changed
 
+- New logo. The favicon follows the light or dark setting.
 - New pages require a complete raw HTML document. Validation checks structure
   and permits Tailwind-only pages, linked CSS, CDN scripts, and WebGL without
   requiring an inline `<style>` element. Legacy themed pages remain readable.

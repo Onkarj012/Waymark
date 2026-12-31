@@ -10,7 +10,7 @@ import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const themePath = path.resolve(here, "..", "..", "theme", "theme.css");
-const faviconPath = path.resolve(here, "..", "..", "theme", "logo-dark.svg");
+const faviconPath = path.resolve(here, "..", "..", "theme", "favicon.svg");
 const outPath = path.resolve(here, "..", "src", "theme.generated.ts");
 
 const css = readFileSync(themePath, "utf8");
@@ -22,7 +22,7 @@ const escapedFavicon = escapeTemplate(favicon);
 
 const banner = `// GENERATED FILE — do not edit by hand.
 // Produced by workers/scripts/embed-theme.mjs from theme/theme.css and
-// theme/logo-dark.svg. Regenerate with \`npm install\` (postinstall hook) or
+// theme/favicon.svg. Regenerate with \`npm install\` (postinstall hook) or
 // \`node scripts/embed-theme.mjs\`.
 `;
 

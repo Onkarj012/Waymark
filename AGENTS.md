@@ -70,7 +70,9 @@ HTML converts it atomically to raw.
 | `internal/web/assets.go` | asset API handlers and public serving (ranges, CORS, sandbox CSP) |
 | `internal/web/id.go` | unguessable base62 page IDs (crypto/rand) |
 | `theme/theme.css` | **the** house stylesheet (source of truth) |
-| `theme/theme.go` | `//go:embed theme.css` → `theme.CSS` |
+| `theme/theme.go` | embeds `theme.css` and `favicon.svg` |
+| `theme/favicon.svg` | favicon for both servers; follows the light or dark setting |
+| `theme/logo.svg`, `theme/logo-dark.svg` | logo for light and dark backgrounds |
 | `theme/demo.html` | standalone design preview linked to the source CSS |
 | `.skills/waymark/SKILL.md` | how the agent uses the tool (source of truth) |
 | `.skills/waymark/references/report-kinds.md` | pinned, verified recipes per report kind (charts, maps, 3D, slides, …) |
