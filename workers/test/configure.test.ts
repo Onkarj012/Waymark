@@ -134,6 +134,16 @@ describe("custom domains", () => {
     expect(json.next.at(-1)).toBe("waymark login --server https://pages.example.com");
   });
 
+  it("warns about passkeys only when the control address changes", () => {
+    const directory = outputDirectory();
+    configure(directory);
+    expect(run(directory, ["--pages-host", "pages.example.com", "--dry-run"]).json.warnings).toEqual([]);
+    const { json } = run(directory, ["--control-host", "control.example.com", "--dry-run"]);
+    expect(json.warnings).toHaveLength(1);
+    expect(json.warnings[0]).toContain("Passkeys stop working");
+    expect(json.next).toContain("npm run owner-link");
+  });
+
   it("keeps every earlier address working across a second move and a move back", () => {
     const directory = outputDirectory();
     configure(directory);

@@ -287,6 +287,7 @@ function report(plan, dryRun) {
   }));
   const changed = files.some((file) => file.changed);
   const loginAgain = plan.mode === "change" && plan.files[0].current.controlHost !== plan.controlHost;
+  const ownerSteps = loginAgain ? ["npm run owner-link"] : [];
   return {
     ok: true,
     mode: plan.mode,
@@ -295,9 +296,12 @@ function report(plan, dryRun) {
     pages_url: `https://${plan.pagesHost}`,
     control_url: `https://${plan.controlHost}`,
     redirects: plan.redirects,
+    warnings: loginAgain
+      ? [`Passkeys stop working when the control address changes. After you deploy, run npm run owner-link to sign in, then add a new passkey at https://${plan.controlHost}/admin/passkeys.`]
+      : [],
     files,
     next: changed
-      ? [...nextCommands[plan.mode], ...(plan.mode === "create" || loginAgain ? [`waymark login --server https://${plan.pagesHost}`] : [])]
+      ? [...nextCommands[plan.mode], ...ownerSteps, ...(plan.mode === "create" || loginAgain ? [`waymark login --server https://${plan.pagesHost}`] : [])]
       : [],
   };
 }
@@ -318,6 +322,7 @@ function printReport(result) {
   line(`Pages:   ${result.pages_url}`);
   line(`Control: ${result.control_url}`);
   for (const { from, to } of result.redirects) line(`Redirect: ${from} -> ${to}`);
+  for (const warning of result.warnings) line(`Warning: ${warning}`);
   if (result.next.length > 0) {
     line(result.dry_run ? "Nothing was written. After running this for real, the next steps are:" : "Review both configs, then run:");
     result.next.forEach((command, index) => line(`  ${index + 1}. ${command}`));
