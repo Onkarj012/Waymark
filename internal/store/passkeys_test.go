@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -96,6 +98,40 @@ func TestSignInTablesMatchTheWorkersMigrations(t *testing.T) {
 		ours, theirs := schema(st.db, table), schema(workers, table)
 		if len(ours) == 0 || !reflect.DeepEqual(ours, theirs) {
 			t.Errorf("%s: Go %v, Workers %v", table, ours, theirs)
+		}
+	}
+}
+
+func TestSignInRefusesWhatExpiresWhileWaitingForTheDatabase(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "pages.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	for _, tc := range []struct {
+		name          string
+		session, link time.Duration
+	}{{"session", 100 * time.Millisecond, time.Minute}, {"link", time.Minute, 100 * time.Millisecond}} {
+		now := time.Now()
+		if err := st.CreateAdminSession(AdminSession{ID: tc.name, SessionHash: tc.name, CreatedAt: now, ExpiresAt: now.Add(tc.session)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CreateOwnerLink(tc.name, now, now.Add(tc.link)); err != nil {
+			t.Fatal(err)
+		}
+		// Holding the only connection makes the sign-in wait past the expiry.
+		busy, err := st.db.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan error, 1)
+		go func() {
+			result <- st.UseOwnerLink(tc.name, SignIn{SessionID: tc.name, OldHash: tc.name, NewHash: tc.name + "-new", Now: now, ExpiresAt: now.Add(time.Hour)})
+		}()
+		time.Sleep(250 * time.Millisecond)
+		busy.Close()
+		if err := <-result; !errors.Is(err, ErrNotFound) {
+			t.Errorf("expired %s: %v, want ErrNotFound", tc.name, err)
 		}
 	}
 }

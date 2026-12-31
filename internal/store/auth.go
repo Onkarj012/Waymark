@@ -325,6 +325,10 @@ type SignIn struct {
 	ExpiresAt time.Time
 }
 
+// dbNow is the database's own clock in our time format. A bound time is read
+// before the statement waits its turn, so an expiry could pass unnoticed.
+const dbNow = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
+
 // signIn authenticates the session if it hasn't expired, still has its old
 // secret, and the SQL condition holds. Everything is one UPDATE, so nothing can change in between.
 // It returns ErrNotFound when no row matched.
@@ -333,7 +337,7 @@ func signIn(db interface {
 }, in SignIn, condition string, args ...any) error {
 	args = append([]any{in.NewHash, in.ExpiresAt.UTC().Format(rfc), in.SessionID, in.OldHash, in.Now.UTC().Format(rfc)}, args...)
 	res, err := db.Exec(`UPDATE admin_sessions SET session_hash = ?, authenticated = 1, expires_at = ?
-		WHERE id = ? AND session_hash = ? AND expires_at > ? AND `+condition, args...)
+		WHERE id = ? AND session_hash = ? AND expires_at > ? AND expires_at > `+dbNow+` AND `+condition, args...)
 	if err != nil {
 		return fmt.Errorf("authenticate admin session: %w", err)
 	}

@@ -591,6 +591,29 @@ describe("sign-in batches", () => {
     expect(await links()).toBe(0);
   });
 
+  it("refuses a session or link that expires while waiting for the database", async () => {
+    const slow: ControlEnv["DB"] = {
+      prepare: (query) => db.prepare(query),
+      batch: async (statements) => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return db.batch(statements);
+      },
+    };
+    const soon = () => new Date(Date.now() + 80).toISOString();
+    const link = async () => hashHighEntropy(await newOwnerSecret());
+
+    const shortSession = await session("short");
+    const longLink = await link();
+    await db.prepare("UPDATE admin_sessions SET expires_at = ? WHERE id = 'short'").bind(soon()).run();
+    expect(await useOwnerLink(slow, longLink, shortSession)).toBe(false);
+
+    const longSession = await session("long");
+    const shortLink = await link();
+    await db.prepare("UPDATE owner_links SET expires_at = ? WHERE secret_hash = ?").bind(soon(), shortLink).run();
+    expect(await useOwnerLink(slow, shortLink, longSession)).toBe(false);
+    expect(await useOwnerLink(slow, longLink, longSession)).toBe(true);
+  });
+
   it("refuses a session that expires after the check", async () => {
     const device = new TestAuthenticator();
     const signIns: [string, string, (b: Browser) => Promise<Record<string, string>>][] = [

@@ -474,13 +474,17 @@ export async function adminSessionByHash(db: D1Like, hash: string, now: string):
   };
 }
 
+// D1's own clock in our time format. A bound time is read before the statement
+// waits its turn, so an expiry could pass unnoticed.
+const DB_NOW = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+
 /** Authenticates the session if it hasn't expired, still has its old secret, and
  * the SQL condition holds. Everything is one UPDATE, so nothing can change in between. */
 function signIn(db: D1Like, s: SignIn, condition: string, ...args: unknown[]): D1PreparedLike {
   return db
     .prepare(
       `UPDATE admin_sessions SET session_hash = ?, authenticated = 1, expires_at = ?
-       WHERE id = ? AND session_hash = ? AND expires_at > ? AND ${condition}`,
+       WHERE id = ? AND session_hash = ? AND expires_at > ? AND expires_at > ${DB_NOW} AND ${condition}`,
     )
     .bind(s.newHash, s.expiresAt, s.sessionId, s.oldHash, nowIso(), ...args);
 }
@@ -603,7 +607,7 @@ export async function useOwnerLink(
   s: SignIn,
 ): Promise<boolean> {
   const [session] = await db.batch([
-    signIn(db, s, `EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ?)`, secretHash, nowIso()),
+    signIn(db, s, `EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ? AND expires_at > ${DB_NOW})`, secretHash, nowIso()),
     db.prepare(`DELETE FROM owner_links WHERE secret_hash = ? AND ${SIGNED_IN}`).bind(secretHash, s.newHash),
   ]);
   return (session?.meta.changes ?? 0) > 0;
