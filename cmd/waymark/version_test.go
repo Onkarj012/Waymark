@@ -14,19 +14,19 @@ func TestResolveVersion(t *testing.T) {
 	}{
 		{
 			name:    "release stamp",
-			stamped: "v0.4.0",
+			stamped: "v0.1.0",
 			buildInfo: &debug.BuildInfo{
-				Main: debug.Module{Version: "v0.3.0"},
+				Main: debug.Module{Version: "v0.0.9"},
 			},
-			want: "v0.4.0",
+			want: "v0.1.0",
 		},
 		{
 			name:    "module version",
 			stamped: "dev",
 			buildInfo: &debug.BuildInfo{
-				Main: debug.Module{Version: "v0.4.0"},
+				Main: debug.Module{Version: "v0.1.0"},
 			},
-			want: "v0.4.0",
+			want: "v0.1.0",
 		},
 		{
 			name:    "development module",

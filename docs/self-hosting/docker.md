@@ -2,11 +2,10 @@
 
 Run Waymark on your own server, with Caddy handling HTTPS.
 
-This setup was tested on December 29, 2026 with Docker 29 on a local machine:
-the image build, the Compose file as UID 10001, TLS through Caddy's local
-certificate authority, device login, publishing, and a backup restored into a
-new volume. Public DNS and Let's Encrypt certificates were not tested. Try a
-restore on a disposable host before you depend on it.
+CI follows this guide on every change, with the two files below, and signs in
+with an owner link. Certificates come from Caddy itself there, so public DNS and
+Let's Encrypt are not tested. A backup was last restored by hand on December 29,
+2026. Try a restore on a disposable host before you depend on it.
 
 You need Docker Compose, two DNS names pointing to your host, and inbound ports
 80 and 443 for Caddy. This example uses `pages.example.com` and
@@ -17,8 +16,8 @@ You need Docker Compose, two DNS names pointing to your host, and inbound ports
 ```bash
 git clone https://github.com/Onkarj012/Waymark.git
 cd Waymark
-git switch --detach v0.4.0
-docker build -t waymark:v0.4.0 .
+git switch --detach v0.1.0
+docker build -t waymark:v0.1.0 .
 
 mkdir ../waymark-server
 cd ../waymark-server
@@ -45,7 +44,7 @@ Save this `compose.yaml` beside that `.env` and the `data` directory:
 ```yaml
 services:
   waymark:
-    image: waymark:v0.4.0
+    image: waymark:v0.1.0
     user: "10001:10001"
     restart: unless-stopped
     environment:
@@ -167,8 +166,8 @@ After a restore, revoke again any device you had removed since the backup. See
 
    ```bash
    git fetch --tags
-   git switch --detach v0.4.0
-   docker build -t waymark:v0.4.0 .
+   git switch --detach v0.1.0
+   docker build -t waymark:v0.1.0 .
    ```
 
    Set the same version in `image:` in `compose.yaml`, then run
