@@ -116,7 +116,9 @@ async function adminLogin(): Promise<{ cookie: string; csrf: string }> {
     env,
   );
   expect(submit.status).toBe(303);
-  return { cookie, csrf };
+  const signedIn = extractSetCookie(submit);
+  const tokens = await controlWorker.fetch(request(CONTROL_HOST, "/admin/tokens", { cookie: signedIn }), env);
+  return { cookie: signedIn, csrf: extractCsrf(await tokens.text()) };
 }
 
 describe("device authorization end-to-end", () => {

@@ -3,7 +3,6 @@ import { createFakeD1, type FakeD1 } from "./fake-d1";
 import {
   adminSessionByHash,
   apiTokenByHash,
-  authenticateAdminSession,
   createAdminSession,
   createDeviceAuthorization,
   createPage,
@@ -22,6 +21,7 @@ import {
   revokeApiToken,
   savePage,
   touchApiToken,
+  signInWithPasscode,
 } from "../src/store";
 import { NotFoundError, type APIToken, type DeviceAuthorization, type Page } from "../src/types";
 import { rateLimitAllow } from "../src/ratelimit";
@@ -311,46 +311,46 @@ describe("api tokens", () => {
 describe("admin sessions", () => {
   it("creates, authenticates, and deletes a session", async () => {
     const now = nowIso();
-    const outcome = await createAdminSession(db, {
+    await createAdminSession(db, {
       id: "s1",
       sessionHash: "hash-s1",
       authenticated: false,
       createdAt: now,
       expiresAt: new Date(Date.now() + 900_000).toISOString(),
     });
-    expect(outcome.kind).toBe("created");
-
     const found = await adminSessionByHash(db, "hash-s1", now);
     expect(found?.authenticated).toBe(false);
 
-    await authenticateAdminSession(db, "s1", new Date(Date.now() + 3600_000).toISOString());
-    const authed = await adminSessionByHash(db, "hash-s1", now);
+    const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+    await signInWithPasscode(db, { sessionId: "s1", oldHash: "hash-s1", newHash: "hash-s2", expiresAt });
+    const authed = await adminSessionByHash(db, "hash-s2", now);
     expect(authed?.authenticated).toBe(true);
 
     await deleteAdminSession(db, "s1");
-    expect(await adminSessionByHash(db, "hash-s1", now)).toBeNull();
+    expect(await adminSessionByHash(db, "hash-s2", now)).toBeNull();
   });
 
-  it("enforces the max concurrent session cap", async () => {
+  it("keeps the newest anonymous sessions at the cap", async () => {
     const now = nowIso();
     for (let i = 0; i < 256; i++) {
-      const outcome = await createAdminSession(db, {
+      await createAdminSession(db, {
         id: `session-${i}`,
         sessionHash: `hash-${i}`,
         authenticated: false,
         createdAt: now,
         expiresAt: new Date(Date.now() + 900_000).toISOString(),
       });
-      expect(outcome.kind).toBe("created");
     }
-    const overflow = await createAdminSession(db, {
+    await createAdminSession(db, {
       id: "session-overflow",
       sessionHash: "hash-overflow",
       authenticated: false,
       createdAt: now,
       expiresAt: new Date(Date.now() + 900_000).toISOString(),
     });
-    expect(overflow.kind).toBe("limit_reached");
+    expect(await adminSessionByHash(db, "hash-overflow", now)).not.toBeNull();
+    expect(await adminSessionByHash(db, "hash-1", now)).not.toBeNull();
+    expect(await adminSessionByHash(db, "hash-0", now)).toBeNull();
   });
 });
 

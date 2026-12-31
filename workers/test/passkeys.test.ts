@@ -2,11 +2,12 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import controlWorker from "../src/control";
 import { hashHighEntropy, hashLowEntropy } from "../src/crypto";
-import { addPasskey, deleteExpiredAuth, listPasskeys, removePasskey } from "../src/store";
-import type { ControlEnv } from "../src/types";
+import { rateLimitAllow } from "../src/ratelimit";
+import { addPasskey, createAdminSession, createDeviceAuthorization, deleteExpiredAuth, listPasskeys, removePasskey } from "../src/store";
+import type { ControlEnv, D1PreparedLike } from "../src/types";
 import { TestAuthenticator, USER_PRESENT } from "./authenticator";
 import { createFakeD1, type FakeD1 } from "./fake-d1";
-import { ADMIN_PASSCODE, CONTROL_HOST, PUBLIC_HOST, extractCsrf, extractSetCookie, formRequest, makeEnv, request } from "./test-env";
+import { ADMIN_PASSCODE, CONTROL_HOST, PUBLIC_HOST, extractCsrf, extractSetCookie, formRequest, jsonRequest, makeEnv, request } from "./test-env";
 
 const ORIGIN = `http://${CONTROL_HOST}`;
 const LOGIN_OPTIONS = "/admin/login/passkey/options";
@@ -41,8 +42,25 @@ class Browser {
     return browser;
   }
 
-  post(path: string, fields: Record<string, string> = {}, origin = ORIGIN): Promise<Response> {
-    return controlWorker.fetch(formRequest(CONTROL_HOST, path, { csrf: this.csrf, ...fields }, { origin, cookie: this.cookie }), env);
+  async post(path: string, fields: Record<string, string> = {}, origin = ORIGIN): Promise<Response> {
+    return this.keep(
+      await controlWorker.fetch(formRequest(CONTROL_HOST, path, { csrf: this.csrf, ...fields }, { origin, cookie: this.cookie }), env),
+    );
+  }
+
+  /** Stores a new session cookie, as a browser does. */
+  async keep(res: Response): Promise<Response> {
+    if (res.headers.has("Set-Cookie")) {
+      this.cookie = extractSetCookie(res);
+      this.csrf = await hashLowEntropy(ADMIN_PASSCODE, `csrf:${this.cookie.split("=")[1]}`);
+    }
+    return res;
+  }
+
+  /** Posts a form whose body only finishes arriving after ms have passed. */
+  async postSlowly(path: string, fields: Record<string, string>, ms: number): Promise<Response> {
+    const body = new TextEncoder().encode(new URLSearchParams({ csrf: this.csrf, ...fields }).toString());
+    return controlWorker.fetch(slowRequest(path, body, ms, { Cookie: this.cookie, Origin: ORIGIN }), env);
   }
 
   get(path: string): Promise<Response> {
@@ -77,6 +95,20 @@ async function newOwnerSecret(): Promise<string> {
     .bind(await hashHighEntropy(secret), new Date().toISOString(), new Date(Date.now() + 600_000).toISOString())
     .run();
   return secret;
+}
+
+function slowRequest(path: string, body: Uint8Array, ms: number, headers: Record<string, string> = {}): Request {
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        skipAhead(ms);
+        controller.enqueue(body);
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 }, // nothing is read until the handler asks
+  );
+  return request(CONTROL_HOST, path, { method: "POST", body: stream, headers, duplex: "half" } as RequestInit);
 }
 
 function skipAhead(ms: number): void {
@@ -349,5 +381,167 @@ describe("limits, scripts, and upgrades", () => {
     expect((await browser.post("/admin/login", { passcode: ADMIN_PASSCODE })).status).toBe(303);
     await browser.addPasskey(new TestAuthenticator(), "Laptop");
     await check();
+  });
+});
+
+describe("parallel requests", () => {
+  const all = <T>(count: number, run: (i: number) => Promise<T>) => Promise.all(Array.from({ length: count }, (_, i) => run(i)));
+
+  /** Makes every statement wait a turn, so parallel callers run in lockstep:
+   * all of them read before any of them writes. */
+  const lockstep = (): ControlEnv["DB"] => {
+    const turn = () => new Promise((done) => setImmediate(done));
+    const statement = (inner: D1PreparedLike): D1PreparedLike => ({
+      bind: (...values) => statement(inner.bind(...values)),
+      first: async <T>() => (await turn(), inner.first<T>()),
+      run: async <T>() => (await turn(), inner.run<T>()),
+      all: async <T>() => (await turn(), inner.all<T>()),
+      inner,
+    } as D1PreparedLike);
+    return {
+      prepare: (query) => statement(db.prepare(query)),
+      batch: async (statements) => (await turn(), db.batch(statements.map((s) => (s as unknown as { inner: D1PreparedLike }).inner))),
+    };
+  };
+
+  it("counts a new, a running, and an expired rate window once per request", async () => {
+    const start = Date.parse("2026-01-01T00:00:00.000Z");
+    const allowed = async (seconds: number) =>
+      (await all(100, () => rateLimitAllow(lockstep(), "k", 10, 60, new Date(start + seconds * 1000).toISOString()))).filter(Boolean).length;
+    expect(await allowed(0)).toBe(10);
+    expect(await allowed(59)).toBe(0);
+    expect(await allowed(60)).toBe(10);
+  });
+
+  it("keeps the caps on pending devices", async () => {
+    const grant = (i: number, sourceKey: string) =>
+      createDeviceAuthorization(
+        lockstep(),
+        {
+          id: `${sourceKey}-${i}`, deviceCodeHash: `c-${sourceKey}-${i}`, deviceSecretHash: "s", userCodeHash: `u-${sourceKey}-${i}`,
+          deviceLabel: "d", scopes: "pages:read", sourceKey, sourceHint: "", status: "pending", createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 600_000).toISOString(), approvedAt: null, deniedAt: null, lastPollAt: null,
+          pollIntervalSeconds: 5, consumedAt: null,
+        },
+        5,
+        50,
+      );
+    const created = (outcomes: { kind: string }[]) => outcomes.filter((o) => o.kind === "created").length;
+    expect(created(await all(20, (i) => grant(i, "one")))).toBe(5);
+    expect(created(await all(100, (i) => grant(i, `source-${i}`)))).toBe(45);
+  });
+
+  it("caps anonymous sessions without locking out the owner", async () => {
+    const owner = await (await Browser.open()).useOwnerLink();
+    await all(300, (i) =>
+      createAdminSession(lockstep(), {
+        id: `visitor-${i}`, sessionHash: `visitor-${i}`, authenticated: false,
+        createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }),
+    );
+    const anonymous = await db.prepare("SELECT count(*) AS n FROM admin_sessions WHERE authenticated = 0").first<{ n: number }>();
+    expect(anonymous!.n).toBeLessThanOrEqual(256);
+    expect(await owner.signedIn()).toBe(true);
+    const recovering = new Browser();
+    const page = await recovering.keep(await controlWorker.fetch(request(CONTROL_HOST, "/admin/owner-link"), env));
+    expect(page.status).toBe(200);
+    expect(await (await recovering.useOwnerLink()).signedIn()).toBe(true);
+  });
+});
+
+describe("a body that arrives after expiry", () => {
+  it("is refused by every sign-in and by adding a passkey", async () => {
+    const device = new TestAuthenticator();
+    const cases: [string, string, () => Promise<[Browser, Record<string, string>]>, number, number][] = [
+      ["passcode", "/admin/login", async () => [await Browser.open(), { passcode: ADMIN_PASSCODE }], 901_000, 403],
+      ["owner link", "/admin/owner-link", async () => [await Browser.open(), { secret: await newOwnerSecret() }], 601_000, 401],
+      ["adding a passkey", ADD, async () => {
+        const browser = await (await Browser.open()).useOwnerLink();
+        return [browser, { label: "x", credential: new TestAuthenticator().create(await browser.challenge(ADD_OPTIONS)) }];
+      }, 301_000, 400],
+      ["passkey", LOGIN, async () => {
+        await (await (await Browser.open()).useOwnerLink()).addPasskey(device, "Laptop");
+        const browser = await Browser.open();
+        return [browser, { credential: device.get(await browser.challenge(LOGIN_OPTIONS)) }];
+      }, 301_000, 401],
+    ];
+    const results: Record<string, number> = {};
+    for (const [name, path, prepare, delay] of cases) {
+      const [browser, fields] = await prepare();
+      results[name] = (await browser.postSlowly(path, fields, delay)).status;
+      vi.useRealTimers();
+    }
+    expect(results).toEqual(Object.fromEntries(cases.map(([name, , , , status]) => [name, status])));
+  });
+
+  it("is refused by device approval and the device token request", async () => {
+    const secret = "A".repeat(43);
+    const start = async () => {
+      const res = await controlWorker.fetch(
+        jsonRequest(CONTROL_HOST, "POST", "/api/auth/device/code", { device_secret: secret, device_label: "d", scopes: ["pages:read"] }),
+        env,
+      );
+      return (await res.json()) as { device_code: string; user_code: string };
+    };
+    const owner = await (await Browser.open()).useOwnerLink();
+    const late = await start();
+    const approval = await owner.postSlowly("/activate", { code: late.user_code, decision: "approved" }, 601_000);
+    vi.useRealTimers();
+
+    const approved = await start();
+    expect((await owner.post("/activate", { code: approved.user_code, decision: "approved" })).status).toBe(200);
+    const body = new TextEncoder().encode(JSON.stringify({ device_code: approved.device_code, device_secret: secret }));
+    const token = await controlWorker.fetch(slowRequest("/api/auth/device/token", body, 601_000), env);
+    expect([approval.status, token.status]).toEqual([400, 400]);
+  });
+});
+
+describe("sessions and sign-in", () => {
+  it("refuses a passcode sign-in when a passkey is added after the early check", async () => {
+    const browser = await Browser.open();
+    let added = false;
+    const racing: ControlEnv["DB"] = {
+      prepare(query) {
+        if (query.includes("UPDATE admin_sessions") && !added) {
+          added = true;
+          void addPasskey(db, {
+            id: "first", credentialId: "Zmlyc3Q", publicKey: "a2V5", rpId: CONTROL_HOST, label: "First",
+            signCount: 0, backupEligible: false, createdAt: new Date().toISOString(), lastUsedAt: null,
+          });
+        }
+        return db.prepare(query);
+      },
+      batch: (statements) => db.batch(statements),
+    };
+    env = { ...env, DB: racing };
+    const res = await browser.post("/admin/login", { passcode: ADMIN_PASSCODE });
+    expect(added).toBe(true);
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("no longer signs you in");
+    expect(await browser.signedIn()).toBe(false);
+  });
+
+  it("replaces the cookie on every sign-in", async () => {
+    const device = new TestAuthenticator();
+    const signIns: [string, string, (b: Browser) => Promise<Record<string, string>>][] = [
+      ["passcode", "/admin/login", async () => ({ passcode: ADMIN_PASSCODE })],
+      ["owner link", "/admin/owner-link", async () => ({ secret: await newOwnerSecret() })],
+      ["passkey", LOGIN, async (b) => ({ credential: device.get(await b.challenge(LOGIN_OPTIONS)) })],
+    ];
+    for (const [name, path, fields] of signIns) {
+      const browser = await Browser.open();
+      const old = Object.assign(new Browser(), browser);
+      expect((await browser.post(path, await fields(browser))).status, name).toBe(303);
+      expect(await browser.signedIn(), name).toBe(true);
+      expect(await old.signedIn(), `${name}: old cookie`).toBe(false);
+      expect((await old.post("/admin/login", { passcode: ADMIN_PASSCODE })).status, `${name}: old session`).toBe(403);
+      // A second tab has the new cookie but its page still has the old token.
+      const tab = Object.assign(new Browser(), { cookie: browser.cookie, csrf: old.csrf });
+      for (const stale of ["/admin/login", LOGIN_OPTIONS, "/admin/owner-link", "/activate", ADD, "/admin/logout"]) {
+        const res = await tab.post(stale);
+        expect([stale, res.status, await res.text()]).toEqual([stale, 403, expect.stringContaining("This page has expired.")]);
+      }
+      if (name === "owner link") await browser.addPasskey(device, "Laptop");
+    }
   });
 });

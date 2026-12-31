@@ -97,6 +97,16 @@
     window.addEventListener("pageshow", () => { button.disabled = false; });
   }
 
+  // Signing in replaces the session, so a double click's second post would be
+  // refused, and the browser would show that refusal instead of the first answer.
+  let sent = false;
+  document.addEventListener("submit", (event) => {
+    if (event.defaultPrevented) return;
+    if (sent) event.preventDefault();
+    sent = true;
+  });
+  window.addEventListener("pageshow", () => { sent = false; });
+
   // The secret sits after "#", which browsers never send. Opening the page
   // changes nothing: only pressing the button posts the secret.
   const linkForm = document.querySelector("form[data-owner-link]");

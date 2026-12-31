@@ -20,7 +20,6 @@ import { requestSource } from "./auth";
 import { rateLimitAllow } from "./ratelimit";
 import {
   adminSessionByHash,
-  authenticateAdminSession,
   createAdminSession,
   deleteAdminSession,
   deviceAuthorizationByUserCode,
@@ -29,8 +28,9 @@ import {
   listPasskeys,
   nowIso,
   revokeApiToken,
+  signInWithPasscode,
 } from "./store";
-import { NotFoundError, type AdminSession, type APIToken, type D1Like, type DeviceAuthorization } from "./types";
+import { NotFoundError, type AdminSession, type APIToken, type D1Like, type DeviceAuthorization, type SignIn } from "./types";
 
 export const PRE_AUTH_SESSION_LIFETIME_SECONDS = 15 * 60;
 export const ADMIN_SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
@@ -68,7 +68,7 @@ function adminCookieName(secureCookie: boolean): string {
   return secureCookie ? "__Host-waymark_admin" : "waymark_admin";
 }
 
-export function setAdminCookieHeader(ctx: AdminCtx, raw: string, lifetimeSeconds: number): string {
+function setAdminCookieHeader(ctx: AdminCtx, raw: string, lifetimeSeconds: number): string {
   return serializeCookie(adminCookieName(ctx.secureCookie), raw, {
     path: "/",
     httpOnly: true,
@@ -92,11 +92,11 @@ export async function csrfToken(ctx: AdminCtx, raw: string): Promise<string> {
   return hashLowEntropy(ctx.adminPasscode, `csrf:${raw}`);
 }
 
-export async function validCsrf(ctx: AdminCtx, raw: string, supplied: string): Promise<boolean> {
+async function validCsrf(ctx: AdminCtx, raw: string, supplied: string): Promise<boolean> {
   return constantTimeHexEqual(await csrfToken(ctx, raw), supplied);
 }
 
-export function validOrigin(ctx: AdminCtx, request: Request): boolean {
+function validOrigin(ctx: AdminCtx, request: Request): boolean {
   return request.headers.get("Origin") === ctx.controlUrl;
 }
 
@@ -121,7 +121,7 @@ async function ensureAdminSession(
   ctx: AdminCtx,
   request: Request,
   now: string,
-): Promise<{ raw: string; setCookie?: string } | { limitReached: true }> {
+): Promise<{ raw: string; setCookie?: string }> {
   const existing = await currentAdminSession(ctx, request, now);
   if (existing) return { raw: existing.raw };
 
@@ -134,24 +134,43 @@ async function ensureAdminSession(
     createdAt: now,
     expiresAt: new Date(new Date(now).getTime() + PRE_AUTH_SESSION_LIFETIME_SECONDS * 1000).toISOString(),
   };
-  const outcome = await createAdminSession(ctx.db, session);
-  if (outcome.kind === "limit_reached") return { limitReached: true };
+  await createAdminSession(ctx.db, session);
   return { raw, setCookie: setAdminCookieHeader(ctx, raw, PRE_AUTH_SESSION_LIFETIME_SECONDS) };
 }
 
-/** Session + origin + CSRF validation for state-changing admin form posts.
- * Mirrors validatedAdminSession() in admin.go. */
-async function validatedAdminSession(
+export const EXPIRED_PAGE = "This page has expired. Go back, reload the page, and try again.";
+
+/** Checks the form, origin, session, and CSRF token of a POST. A slow body can
+ * outlast a session, link, or code, so the clock is read only after it arrives.
+ * Mirrors postSession() in passkeys.go. */
+export async function postSession(
   ctx: AdminCtx,
   request: Request,
-  form: URLSearchParams,
-  now: string,
-): Promise<AdminSession | null> {
+): Promise<Response | (SessionLookup & { form: URLSearchParams; now: string })> {
+  const refuse = (status: number, message: string) =>
+    new Response(message, { status, headers: controlSecurityHeaders() });
+  const form = await parseAdminForm(request);
+  if (!form) return refuse(400, "invalid form");
+  if (!validOrigin(ctx, request)) return refuse(403, "invalid origin");
+  const now = nowIso();
   const lookup = await currentAdminSession(ctx, request, now);
-  if (!lookup) return null;
-  if (!validOrigin(ctx, request)) return null;
-  if (!(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) return null;
-  return lookup.session;
+  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) return refuse(403, EXPIRED_PAGE);
+  return { ...lookup, form, now };
+}
+
+/** Prepares a new secret for a session that is about to sign in, and the cookie
+ * to send once it has. */
+export async function newSignIn(ctx: AdminCtx, session: AdminSession): Promise<{ signIn: SignIn; setCookie: string }> {
+  const raw = randomBase64Url(32);
+  return {
+    signIn: {
+      sessionId: session.id,
+      oldHash: session.sessionHash,
+      newHash: await hashLowEntropy(ctx.adminPasscode, raw),
+      expiresAt: new Date(Date.now() + ADMIN_SESSION_LIFETIME_SECONDS * 1000).toISOString(),
+    },
+    setCookie: setAdminCookieHeader(ctx, raw, ADMIN_SESSION_LIFETIME_SECONDS),
+  };
 }
 
 // --- form parsing ---------------------------------------------------------------
@@ -345,11 +364,7 @@ export async function anonymousSession(
       return new Response("too many session requests", { status: 429, headers: controlSecurityHeaders() });
     }
   }
-  const ensured = await ensureAdminSession(ctx, request, now);
-  if ("limitReached" in ensured) {
-    return new Response("too many active sessions", { status: 429, headers: controlSecurityHeaders() });
-  }
-  return ensured;
+  return ensureAdminSession(ctx, request, now);
 }
 
 export async function handleAdminLogin(ctx: AdminCtx, request: Request): Promise<Response> {
@@ -360,39 +375,33 @@ export async function handleAdminLogin(ctx: AdminCtx, request: Request): Promise
 }
 
 export async function handleAdminLoginPost(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const form = await parseAdminForm(request);
-  if (!form) return new Response("invalid form", { status: 400, headers: controlSecurityHeaders() });
-  if (!validOrigin(ctx, request)) {
-    return new Response("invalid origin", { status: 403, headers: controlSecurityHeaders() });
-  }
-  const lookup = await currentAdminSession(ctx, request, now);
-  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) {
-    return new Response("invalid session", { status: 403, headers: controlSecurityHeaders() });
-  }
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
+  const { session, raw, form, now } = checked;
   const { sourceKey } = await requestSource(request, ctx.adminPasscode, ctx.trustForwardedIp);
   if (!(await rateLimitAllow(ctx.db, `login:${sourceKey}`, 5, 15 * 60, now))) {
     return new Response("too many attempts", { status: 429, headers: controlSecurityHeaders() });
   }
   const next = sanitizeNext(form.get("next") ?? "");
+  const retired = async () =>
+    (await listPasskeys(ctx.db)).length > 0
+      ? loginPage(ctx, 403, raw, next, "The passcode no longer signs you in. Use a passkey or an owner link.")
+      : null;
   // Refuse before comparing, so the answer never confirms the signing key.
-  if ((await listPasskeys(ctx.db)).length > 0) {
-    return loginPage(ctx, 403, lookup.raw, next, "The passcode no longer signs you in. Use a passkey or an owner link.");
-  }
+  const refused = await retired();
+  if (refused) return refused;
   if (!(await constantTimeSecretEqual(form.get("passcode") ?? "", ctx.adminPasscode))) {
-    return loginPage(ctx, 401, lookup.raw, next, "Incorrect admin passcode. Try again.");
+    return loginPage(ctx, 401, raw, next, "Incorrect admin passcode. Try again.");
   }
-  await authenticateAdminSession(
-    ctx.db,
-    lookup.session.id,
-    new Date(new Date(now).getTime() + ADMIN_SESSION_LIFETIME_SECONDS * 1000).toISOString(),
-  );
-  const headers: Record<string, string> = {
-    ...controlSecurityHeaders(),
-    Location: next,
-    "Set-Cookie": setAdminCookieHeader(ctx, lookup.raw, ADMIN_SESSION_LIFETIME_SECONDS),
-  };
-  return new Response(null, { status: 303, headers });
+  const { signIn, setCookie } = await newSignIn(ctx, session);
+  if (!(await signInWithPasscode(ctx.db, signIn))) {
+    // A passkey was added since the check, or another tab signed in first.
+    return (await retired()) ?? new Response(EXPIRED_PAGE, { status: 403, headers: controlSecurityHeaders() });
+  }
+  return new Response(null, {
+    status: 303,
+    headers: { ...controlSecurityHeaders(), Location: next, "Set-Cookie": setCookie },
+  });
 }
 
 /** Wraps a handler so it is only reachable with an authenticated admin
@@ -451,23 +460,16 @@ export async function handleActivate(ctx: AdminCtx, request: Request): Promise<R
 }
 
 export async function handleActivateDecision(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const form = await parseAdminForm(request);
-  if (!form) return new Response("invalid form", { status: 400, headers: controlSecurityHeaders() });
-  if (!validOrigin(ctx, request)) {
-    return new Response("invalid origin", { status: 403, headers: controlSecurityHeaders() });
-  }
-  const lookup = await currentAdminSession(ctx, request, now);
-  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) {
-    return new Response("invalid csrf token", { status: 403, headers: controlSecurityHeaders() });
-  }
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
+  const { form } = checked;
   const decision = form.get("decision") ?? "";
   if (decision !== "approved" && decision !== "denied") {
     return new Response("invalid decision", { status: 400, headers: controlSecurityHeaders() });
   }
   const code = (form.get("code") ?? "").trim().toUpperCase();
   const hash = await hashLowEntropy(ctx.adminPasscode, normalizeUserCode(code));
-  const outcome = await decideDeviceAuthorization(ctx.db, hash, decision, now);
+  const outcome = await decideDeviceAuthorization(ctx.db, hash, decision, nowIso());
   if (outcome.kind !== "decided") {
     return new Response("code is invalid or expired", { status: 400, headers: controlSecurityHeaders() });
   }
@@ -483,13 +485,10 @@ export async function handleAdminTokens(ctx: AdminCtx, request: Request): Promis
 }
 
 export async function handleAdminTokenRevoke(ctx: AdminCtx, request: Request, tokenId: string): Promise<Response> {
-  const now = nowIso();
-  const form = await parseAdminForm(request);
-  if (!form) return new Response("invalid form", { status: 400, headers: controlSecurityHeaders() });
-  const session = await validatedAdminSession(ctx, request, form, now);
-  if (!session) return new Response("invalid form", { status: 403, headers: controlSecurityHeaders() });
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
   try {
-    await revokeApiToken(ctx.db, tokenId, now);
+    await revokeApiToken(ctx.db, tokenId, checked.now);
   } catch (err) {
     if (!(err instanceof NotFoundError)) {
       return new Response("could not revoke token", { status: 500, headers: controlSecurityHeaders() });
@@ -503,12 +502,9 @@ export async function handleAdminTokenRevoke(ctx: AdminCtx, request: Request, to
 }
 
 export async function handleAdminLogout(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const form = await parseAdminForm(request);
-  if (!form) return new Response("invalid form", { status: 400, headers: controlSecurityHeaders() });
-  const session = await validatedAdminSession(ctx, request, form, now);
-  if (!session) return new Response("invalid form", { status: 403, headers: controlSecurityHeaders() });
-  await deleteAdminSession(ctx.db, session.id);
+  const checked = await postSession(ctx, request);
+  if (checked instanceof Response) return checked;
+  await deleteAdminSession(ctx.db, checked.session.id);
   return new Response(null, {
     status: 303,
     headers: {

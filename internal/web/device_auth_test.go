@@ -440,7 +440,11 @@ func adminLogin(t *testing.T, h http.Handler) (*http.Cookie, string) {
 	if response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("admin login status = %d, want 303", response.StatusCode)
 	}
-	return cookies[0], csrf
+	cookie := response.Cookies()[0]
+	page := doRequest(t, h, http.MethodGet, "control.localhost", "/admin/tokens", nil, cookie, "")
+	body, _ = io.ReadAll(page.Body)
+	page.Body.Close()
+	return cookie, extractCSRF(t, string(body))
 }
 
 func extractCSRF(t *testing.T, body string) string {

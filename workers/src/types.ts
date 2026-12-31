@@ -158,7 +158,14 @@ export type CreateGrantOutcome = { kind: "created" } | { kind: "limit_reached" }
 
 export type DecideOutcome = { kind: "decided" } | { kind: "not_found" };
 
-export type CreateSessionOutcome = { kind: "created" } | { kind: "limit_reached" };
+/** Turns a session into the owner's and replaces its secret, so a cookie from
+ * before the sign-in stops working. */
+export interface SignIn {
+  sessionId: string;
+  oldHash: string;
+  newHash: string;
+  expiresAt: string;
+}
 
 export interface Credential {
   kind: "device_token";

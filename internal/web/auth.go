@@ -358,17 +358,22 @@ func newRateLimiter(max int) *rateLimiter {
 func (l *rateLimiter) allow(key string, limit int, window time.Duration, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.items) >= l.max {
-		for k, bucket := range l.items {
-			if now.Sub(bucket.Start) >= window {
+	bucket, known := l.items[key]
+	if !known && len(l.items) >= l.max {
+		// Drop the oldest entry when none has expired. Refusing new sources
+		// would let many visitors lock everyone else out, the owner included.
+		oldest, oldestStart := "", now
+		for k, b := range l.items {
+			if now.Sub(b.Start) >= window {
 				delete(l.items, k)
+			} else if oldest == "" || b.Start.Before(oldestStart) {
+				oldest, oldestStart = k, b.Start
 			}
 		}
 		if len(l.items) >= l.max {
-			return false
+			delete(l.items, oldest)
 		}
 	}
-	bucket := l.items[key]
 	if bucket.Start.IsZero() || now.Sub(bucket.Start) >= window {
 		l.items[key] = rateBucket{Start: now, Count: 1}
 		return true

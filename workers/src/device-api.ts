@@ -56,9 +56,8 @@ export async function handleDeviceCode(
   controlUrl: string,
   trustForwardedIp: boolean,
 ): Promise<Response> {
-  const now = nowIso();
   const { sourceKey, sourceHint } = await requestSource(request, adminPasscode, trustForwardedIp);
-  if (!(await rateLimitAllow(db, `create:${sourceKey}`, 5, 10 * 60, now))) {
+  if (!(await rateLimitAllow(db, `create:${sourceKey}`, 5, 10 * 60, nowIso()))) {
     return errJson(429, "rate_limited");
   }
 
@@ -78,6 +77,8 @@ export async function handleDeviceCode(
     "scopes",
   ]);
   if (!decoded.ok) return errJson(400, decoded.message);
+  // Read after the body: a slow one can outlast the grant.
+  const now = nowIso();
   const data = decoded.value;
 
   const deviceSecret = typeof data.device_secret === "string" ? data.device_secret : "";
@@ -142,9 +143,8 @@ export async function handleDeviceToken(
   tokenTtlDays: number,
   trustForwardedIp: boolean,
 ): Promise<Response> {
-  const now = nowIso();
   const { sourceKey } = await requestSource(request, adminPasscode, trustForwardedIp);
-  if (!(await rateLimitAllow(db, `poll:${sourceKey}`, 120, 10 * 60, now))) {
+  if (!(await rateLimitAllow(db, `poll:${sourceKey}`, 120, 10 * 60, nowIso()))) {
     return errJson(429, "rate_limited");
   }
 
@@ -161,6 +161,8 @@ export async function handleDeviceToken(
     "device_secret",
   ]);
   if (!decoded.ok) return errJson(400, decoded.message);
+  // Read after the body: a slow one can outlast the grant.
+  const now = nowIso();
   const deviceCode = typeof decoded.value.device_code === "string" ? decoded.value.device_code : "";
   const deviceSecret = typeof decoded.value.device_secret === "string" ? decoded.value.device_secret : "";
 

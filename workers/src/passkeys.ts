@@ -11,7 +11,6 @@ import {
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import {
-  ADMIN_SESSION_LIFETIME_SECONDS,
   OWNER_LINK_COMMAND,
   SCRIPT_NOTE,
   alertContent,
@@ -21,13 +20,11 @@ import {
   currentAdminSession,
   htmlResponse,
   loginPage,
+  newSignIn,
   pageShell,
-  parseAdminForm,
+  postSession,
   sanitizeNext,
-  setAdminCookieHeader,
   signOutForm,
-  validCsrf,
-  validOrigin,
   type AdminCtx,
   type SessionLookup,
 } from "./admin";
@@ -59,15 +56,10 @@ const ALGORITHMS = [-7, -257];
 // instead of keeping two for one address.
 const OWNER_HANDLE = new TextEncoder().encode("waymark-owner");
 
-const EXPIRED_PAGE = "This page has expired. Reload it and try again.";
 const TOO_MANY = "Too many attempts. Wait 15 minutes, then try again.";
 
 function later(now: string, ms: number): string {
   return new Date(Date.parse(now) + ms).toISOString();
-}
-
-function text(status: number, body: string): Response {
-  return new Response(body, { status, headers: controlSecurityHeaders() });
 }
 
 function redirect(location: string, setCookie?: string): Response {
@@ -87,26 +79,16 @@ export function handleSignInScript(): Response {
   });
 }
 
-/** Checks the form, origin, session, and CSRF token of a POST. */
-async function postSession(
-  ctx: AdminCtx,
-  request: Request,
-  now: string,
-): Promise<Response | (SessionLookup & { form: URLSearchParams })> {
-  const form = await parseAdminForm(request);
-  if (!form) return text(400, "invalid form");
-  if (!validOrigin(ctx, request)) return text(403, "invalid origin");
-  const lookup = await currentAdminSession(ctx, request, now);
-  if (!lookup || !(await validCsrf(ctx, lookup.raw, form.get("csrf") ?? ""))) return text(403, EXPIRED_PAGE);
-  return { ...lookup, form };
-}
-
 /** postSession for the script, which shows JSON errors. */
-async function optionsSession(ctx: AdminCtx, request: Request, now: string): Promise<Response | SessionLookup> {
-  const checked = await postSession(ctx, request, now);
+async function optionsSession(ctx: AdminCtx, request: Request): Promise<Response | (SessionLookup & { now: string })> {
+  const checked = await postSession(ctx, request);
   if (checked instanceof Response) {
-    return errJson(checked.status, checked.status === 400 ? "invalid form" : EXPIRED_PAGE);
+    return errJson(
+      checked.status,
+      checked.status === 400 ? "invalid form" : "This page has expired. Reload it and try again.",
+    );
   }
+  const { now } = checked;
   if (!(await allow(ctx, request, "passkey-options", 30, now))) return errJson(429, TOO_MANY);
   return checked;
 }
@@ -114,8 +96,7 @@ async function optionsSession(ctx: AdminCtx, request: Request, now: string): Pro
 // --- sign in ------------------------------------------------------------------
 
 export async function handlePasskeyLoginOptions(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const checked = await optionsSession(ctx, request, now);
+  const checked = await optionsSession(ctx, request);
   if (checked instanceof Response) return checked;
   // No credential list: the browser offers its own passkeys, and visitors
   // can't read which ones the owner has.
@@ -124,24 +105,23 @@ export async function handlePasskeyLoginOptions(ctx: AdminCtx, request: Request)
     userVerification: "required",
     timeout: CHALLENGE_LIFETIME_MS,
   });
-  await savePasskeyChallenge(ctx.db, checked.session.id, "login", options.challenge, later(now, CHALLENGE_LIFETIME_MS));
+  await savePasskeyChallenge(ctx.db, checked.session.id, "login", options.challenge, later(checked.now, CHALLENGE_LIFETIME_MS));
   return json(200, options);
 }
 
 export async function handlePasskeyLogin(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const checked = await postSession(ctx, request, now);
+  const checked = await postSession(ctx, request);
   if (checked instanceof Response) return checked;
-  const { session, raw, form } = checked;
+  const { session, raw, form, now } = checked;
   const next = sanitizeNext(form.get("next") ?? "");
   if (!(await allow(ctx, request, "passkey-login", 10, now))) return loginPage(ctx, 429, raw, next, TOO_MANY);
 
-  const challenge = await takePasskeyChallenge(ctx.db, session.id, "login", now);
+  const challenge = await takePasskeyChallenge(ctx.db, session.id, "login", nowIso());
   if (!challenge) return loginPage(ctx, 401, raw, next, "That sign-in attempt expired. Try again.");
+  const { signIn, setCookie } = await newSignIn(ctx, session);
   try {
     const { passkey, signCount } = await verifyPasskeyLogin(ctx, challenge, form.get("credential") ?? "");
-    const expiresAt = later(now, ADMIN_SESSION_LIFETIME_SECONDS * 1000);
-    if (!(await signInWithPasskey(ctx.db, passkey.id, signCount, session.id, now, expiresAt))) {
+    if (!(await signInWithPasskey(ctx.db, passkey.id, signCount, nowIso(), signIn))) {
       throw new Error("passkey was removed");
     }
   } catch (err) {
@@ -154,7 +134,7 @@ export async function handlePasskeyLogin(ctx: AdminCtx, request: Request): Promi
       "That passkey didn't work. It may have been removed. Try another one, or use an owner link.",
     );
   }
-  return redirect(next, setAdminCookieHeader(ctx, raw, ADMIN_SESSION_LIFETIME_SECONDS));
+  return redirect(next, setCookie);
 }
 
 async function verifyPasskeyLogin(
@@ -233,8 +213,7 @@ export async function handlePasskeys(ctx: AdminCtx, request: Request): Promise<R
 }
 
 export async function handlePasskeyAddOptions(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const checked = await optionsSession(ctx, request, now);
+  const checked = await optionsSession(ctx, request);
   if (checked instanceof Response) return checked;
   const existing = (await listPasskeys(ctx.db)).filter((p) => p.rpId === ctx.rpId);
   const options = await generateRegistrationOptions({
@@ -248,22 +227,21 @@ export async function handlePasskeyAddOptions(ctx: AdminCtx, request: Request): 
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
     supportedAlgorithmIDs: ALGORITHMS,
   });
-  await savePasskeyChallenge(ctx.db, checked.session.id, "register", options.challenge, later(now, CHALLENGE_LIFETIME_MS));
+  await savePasskeyChallenge(ctx.db, checked.session.id, "register", options.challenge, later(checked.now, CHALLENGE_LIFETIME_MS));
   return json(200, options);
 }
 
 export async function handlePasskeyAdd(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const checked = await postSession(ctx, request, now);
+  const checked = await postSession(ctx, request);
   if (checked instanceof Response) return checked;
-  const { session, raw, form } = checked;
+  const { session, raw, form, now } = checked;
   if (!(await allow(ctx, request, "passkey-change", 20, now))) return passkeysPage(ctx, 429, raw, TOO_MANY);
 
   const label = (form.get("label") ?? "").trim();
   if (label === "" || new TextEncoder().encode(label).length > MAX_LABEL_BYTES) {
     return passkeysPage(ctx, 400, raw, "Give the passkey a shorter name, such as My laptop.");
   }
-  const challenge = await takePasskeyChallenge(ctx.db, session.id, "register", now);
+  const challenge = await takePasskeyChallenge(ctx.db, session.id, "register", nowIso());
   if (!challenge) return passkeysPage(ctx, 400, raw, "That attempt expired. Try again.");
   let passkey: Passkey;
   try {
@@ -296,10 +274,9 @@ export async function handlePasskeyAdd(ctx: AdminCtx, request: Request): Promise
 }
 
 export async function handlePasskeyRemove(ctx: AdminCtx, request: Request, id: string): Promise<Response> {
-  const now = nowIso();
-  const checked = await postSession(ctx, request, now);
+  const checked = await postSession(ctx, request);
   if (checked instanceof Response) return checked;
-  if (!(await allow(ctx, request, "passkey-change", 20, now))) return passkeysPage(ctx, 429, checked.raw, TOO_MANY);
+  if (!(await allow(ctx, request, "passkey-change", 20, checked.now))) return passkeysPage(ctx, 429, checked.raw, TOO_MANY);
   if ((await removePasskey(ctx.db, id, ctx.rpId)) === "last") {
     return passkeysPage(ctx, 409, checked.raw, "Add another passkey before you remove this one.");
   }
@@ -335,16 +312,16 @@ export async function handleOwnerLink(ctx: AdminCtx, request: Request): Promise<
 }
 
 export async function handleOwnerLinkPost(ctx: AdminCtx, request: Request): Promise<Response> {
-  const now = nowIso();
-  const checked = await postSession(ctx, request, now);
+  const checked = await postSession(ctx, request);
   if (checked instanceof Response) return checked;
-  const { session, raw, form } = checked;
+  const { session, raw, form, now } = checked;
   if (!(await allow(ctx, request, "owner-link", 10, now))) {
     return ownerLinkPage(ctx, 429, raw, "Too many attempts. Wait 15 minutes, then make a new link.");
   }
   const hash = await hashHighEntropy(form.get("secret") ?? "");
-  if (!(await useOwnerLink(ctx.db, hash, session.id, now, later(now, ADMIN_SESSION_LIFETIME_SECONDS * 1000)))) {
+  const { signIn, setCookie } = await newSignIn(ctx, session);
+  if (!(await useOwnerLink(ctx.db, hash, nowIso(), signIn))) {
     return ownerLinkPage(ctx, 401, raw, "This link was already used or has expired. Make a new one.");
   }
-  return redirect("/admin/passkeys", setAdminCookieHeader(ctx, raw, ADMIN_SESSION_LIFETIME_SECONDS));
+  return redirect("/admin/passkeys", setCookie);
 }

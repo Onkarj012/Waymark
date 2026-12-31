@@ -19,27 +19,20 @@ export async function rateLimitAllow(
   windowSeconds: number,
   nowIso: string,
 ): Promise<boolean> {
-  const nowMs = Date.parse(nowIso);
-  const row = await db
-    .prepare(`SELECT window_start, count FROM rate_limits WHERE key = ?`)
-    .bind(key)
-    .first<{ window_start: string; count: number }>();
-
-  if (!row || nowMs - Date.parse(row.window_start) >= windowSeconds * 1000) {
-    await db
-      .prepare(
-        `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
-         ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = 1`,
-      )
-      .bind(key, nowIso)
-      .run();
-    return true;
-  }
-
-  if (Number(row.count) >= limit) return false;
-
-  await db.prepare(`UPDATE rate_limits SET count = count + 1 WHERE key = ?`).bind(key).run();
-  return true;
+  const windowStartedBy = new Date(Date.parse(nowIso) - windowSeconds * 1000).toISOString();
+  // One statement, so parallel requests can't all read the same count. It
+  // changes a row only when the request is allowed.
+  const result = await db
+    .prepare(
+      `INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1)
+       ON CONFLICT(key) DO UPDATE SET
+         count = CASE WHEN window_start <= ?3 THEN 1 ELSE count + 1 END,
+         window_start = CASE WHEN window_start <= ?3 THEN excluded.window_start ELSE window_start END
+       WHERE window_start <= ?3 OR count < ?4`,
+    )
+    .bind(key, nowIso, windowStartedBy, limit)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
 }
 
 /** Deletes rate-limit buckets whose window closed before `cutoffIso`. Call

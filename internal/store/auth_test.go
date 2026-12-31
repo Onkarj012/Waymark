@@ -132,14 +132,20 @@ func TestAdminSessionCreationPrunesExpiredAndCapsActiveRows(t *testing.T) {
 	if err := st.CreateAdminSession(AdminSession{ID: "expired", SessionHash: "expired-hash", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < maxAdminSessions; i++ {
+	for i := 0; i < maxAnonymousSessions; i++ {
 		id := fmt.Sprintf("session-%d", i)
 		if err := st.CreateAdminSession(AdminSession{ID: id, SessionHash: id + "-hash", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatalf("create active session %d: %v", i, err)
 		}
 	}
-	if err := st.CreateAdminSession(AdminSession{ID: "overflow", SessionHash: "overflow-hash", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); !errors.Is(err, ErrSessionLimit) {
-		t.Fatalf("overflow error = %v, want ErrSessionLimit", err)
+	if err := st.CreateAdminSession(AdminSession{ID: "overflow", SessionHash: "overflow-hash", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AdminSessionByHash("overflow-hash", now); err != nil {
+		t.Fatalf("newest session: %v", err)
+	}
+	if _, err := st.AdminSessionByHash("session-0-hash", now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("oldest session error = %v, want ErrNotFound", err)
 	}
 	var expired int
 	if err := st.db.QueryRow(`SELECT count(*) FROM admin_sessions WHERE id = 'expired'`).Scan(&expired); err != nil {

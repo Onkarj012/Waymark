@@ -10,8 +10,10 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -117,6 +119,13 @@ func newTestBrowser(t *testing.T, h *Server) *testBrowser {
 	return &testBrowser{t: t, h: h, cookie: response.Cookies()[0], csrf: extractCSRF(t, string(body))}
 }
 
+// keep stores a new session cookie, as a browser does.
+func (b *testBrowser) keep(response *http.Response) {
+	for _, cookie := range response.Cookies() {
+		b.cookie, b.csrf = cookie, b.h.csrfToken(cookie.Value)
+	}
+}
+
 func (b *testBrowser) post(path string, fields ...string) (int, string) {
 	b.t.Helper()
 	form := url.Values{"csrf": {b.csrf}}
@@ -124,6 +133,7 @@ func (b *testBrowser) post(path string, fields ...string) (int, string) {
 		form.Set(fields[i], fields[i+1])
 	}
 	response := doRequest(b.t, b.h, http.MethodPost, "control.localhost", path, strings.NewReader(form.Encode()), b.cookie, testControl)
+	b.keep(response)
 	body, _ := io.ReadAll(response.Body)
 	return response.StatusCode, string(body)
 }
@@ -311,6 +321,7 @@ func TestPasskeySignInAndPasscodeRefusal(t *testing.T) {
 	answer := device.get(b.challenge("/admin/login/passkey/options"))
 	form := url.Values{"csrf": {b.csrf}, "credential": {answer}, "next": {"/activate?code=ABCD-EFGH"}}
 	response := doRequest(t, h, http.MethodPost, "control.localhost", "/admin/login/passkey", strings.NewReader(form.Encode()), b.cookie, testControl)
+	b.keep(response)
 	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/activate?code=ABCD-EFGH" || !b.signedIn() {
 		t.Fatalf("passkey sign-in = %d %q", response.StatusCode, response.Header.Get("Location"))
 	}
@@ -595,4 +606,87 @@ func TestDatabaseFromBeforePasskeysKeepsItsDevicesAndSessions(t *testing.T) {
 	b.useOwnerLink()
 	b.addPasskey(newTestAuthenticator(t), "Laptop")
 	check()
+}
+
+func TestAnonymousVisitorsCannotLockOutTheOwner(t *testing.T) {
+	h := newPasskeyTestServer(t)
+	now := time.Now()
+	for i := range 300 {
+		id := fmt.Sprint("visitor-", i)
+		_ = h.store.CreateAdminSession(store.AdminSession{ID: id, SessionHash: id, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)})
+	}
+	for i := range 5000 {
+		h.limiter.allow(fmt.Sprint("session:", i), 10, 15*time.Minute, now)
+	}
+	page := doRequest(t, h, http.MethodGet, "control.localhost", "/admin/owner-link", nil, nil, "")
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("owner link page = %d", page.StatusCode)
+	}
+	b := &testBrowser{t: t, h: h}
+	b.keep(page)
+	b.useOwnerLink()
+	if !b.signedIn() {
+		t.Fatal("the owner could not sign in")
+	}
+}
+
+func TestPasskeyAddedDuringAPasscodeSignInRefusesIt(t *testing.T) {
+	h := newPasskeyTestServer(t)
+	b := newTestBrowser(t, h)
+	source, _ := h.requestSource(httptest.NewRequest(http.MethodGet, "/", nil))
+	added := false
+	// The handler next reads the clock after its early check found no passkey.
+	h.now = func() time.Time {
+		if _, checking := h.limiter.items["login:"+source]; checking && !added {
+			added = true
+			if err := h.store.AddPasskey(store.Passkey{ID: "first", CredentialID: "Zmlyc3Q", PublicKey: "a2V5", RPID: h.rpID, Label: "First", CreatedAt: time.Now()}); err != nil {
+				t.Error(err)
+			}
+		}
+		return time.Now()
+	}
+	status, body := b.post("/admin/login", "passcode", "admin-secret")
+	if !added {
+		t.Fatal("the passkey was not added between the check and the update")
+	}
+	if status != http.StatusForbidden || !strings.Contains(body, "no longer signs you in") || b.signedIn() {
+		t.Fatalf("passcode sign-in = %d %s", status, body)
+	}
+}
+
+func TestSignInReplacesTheSessionCookie(t *testing.T) {
+	h := newPasskeyTestServer(t)
+	device := newTestAuthenticator(t)
+	for _, tt := range []struct {
+		name, path string
+		fields     func(*testBrowser) []string
+	}{
+		{"passcode", "/admin/login", func(*testBrowser) []string { return []string{"passcode", "admin-secret"} }},
+		{"owner link", "/admin/owner-link", func(b *testBrowser) []string { return []string{"secret", newOwnerSecret(t, h.store)} }},
+		{"passkey", "/admin/login/passkey", func(b *testBrowser) []string {
+			return []string{"credential", device.get(b.challenge("/admin/login/passkey/options"))}
+		}},
+	} {
+		b := newTestBrowser(t, h)
+		old := *b
+		if status, body := b.post(tt.path, tt.fields(b)...); status != http.StatusSeeOther || !b.signedIn() {
+			t.Fatalf("%s sign-in = %d %s", tt.name, status, body)
+		}
+		if old.signedIn() {
+			t.Errorf("%s: the cookie from before sign-in is signed in", tt.name)
+		}
+		if status, _ := old.post("/admin/login", "passcode", "admin-secret"); status != http.StatusForbidden {
+			t.Errorf("%s: the old cookie still has a session: %d", tt.name, status)
+		}
+		// A second tab has the new cookie but its page still has the old token.
+		tab := testBrowser{t: t, h: h, cookie: b.cookie, csrf: old.csrf}
+		for _, path := range []string{"/admin/login", "/admin/login/passkey/options", "/admin/owner-link", "/activate", "/admin/passkeys", "/admin/logout"} {
+			if status, body := tab.post(path); status != http.StatusForbidden || !strings.Contains(body, "This page has expired.") {
+				t.Errorf("%s: stale tab %s = %d %s", tt.name, path, status, body)
+			}
+		}
+		if len(passkeyIDs(t, h)) == 0 && tt.name == "owner link" {
+			b.addPasskey(device, "Laptop")
+		}
+	}
 }

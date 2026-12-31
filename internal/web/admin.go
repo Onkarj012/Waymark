@@ -19,6 +19,8 @@ import (
 const (
 	preAuthSessionLifetime = 15 * time.Minute
 	adminSessionLifetime   = 30 * 24 * time.Hour
+
+	expiredPage = "This page has expired. Go back, reload the page, and try again."
 )
 
 var adminPage = template.Must(template.New("admin").Parse(`<!doctype html>
@@ -69,10 +71,6 @@ func (s *Server) anonymousSession(w http.ResponseWriter, r *http.Request) (strin
 		}
 	}
 	_, raw, err := s.ensureAdminSession(w, r)
-	if errors.Is(err, store.ErrSessionLimit) {
-		http.Error(w, "too many active sessions", http.StatusTooManyRequests)
-		return "", false
-	}
 	if err != nil {
 		http.Error(w, "could not start session", http.StatusInternalServerError)
 		return "", false
@@ -82,16 +80,8 @@ func (s *Server) anonymousSession(w http.ResponseWriter, r *http.Request) (strin
 
 func (s *Server) handleAdminLoginPost(w http.ResponseWriter, r *http.Request) {
 	s.setControlHeaders(w)
-	if !parseAdminForm(w, r) {
-		return
-	}
-	if !s.validOrigin(r) {
-		http.Error(w, "invalid origin", http.StatusForbidden)
-		return
-	}
-	session, raw, err := s.adminSession(r)
-	if err != nil || !s.validCSRF(raw, r.FormValue("csrf")) {
-		http.Error(w, "invalid session", http.StatusForbidden)
+	session, raw, ok := s.postSession(w, r)
+	if !ok {
 		return
 	}
 	sourceKey, _ := s.requestSource(r)
@@ -100,26 +90,53 @@ func (s *Server) handleAdminLoginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := sanitizeNext(r.FormValue("next"))
-	passkeys, err := s.store.ListPasskeys()
-	if err != nil {
-		http.Error(w, "could not check passkeys", http.StatusInternalServerError)
-		return
-	}
 	// Refuse before comparing, so the answer never confirms the signing key.
-	if len(passkeys) > 0 {
-		s.renderAdminLogin(w, http.StatusForbidden, raw, next, "The passcode no longer signs you in. Use a passkey or an owner link.")
+	if s.passcodeRetired(w, raw, next) {
 		return
 	}
 	if !constantTimeSecretEqual(r.FormValue("passcode"), s.adminPasscode) {
 		s.renderAdminLogin(w, http.StatusUnauthorized, raw, next, "Incorrect admin passcode. Try again.")
 		return
 	}
-	if err := s.store.AuthenticateAdminSession(session.ID, s.now().Add(adminSessionLifetime)); err != nil {
+	in, newRaw, err := s.newSignIn(session)
+	if err == nil {
+		err = s.store.SignInWithPasscode(in)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		// A passkey was added since the check, or another tab signed in first.
+		if !s.passcodeRetired(w, raw, next) {
+			http.Error(w, expiredPage, http.StatusForbidden)
+		}
+		return
+	}
+	if err != nil {
 		http.Error(w, "could not authenticate session", http.StatusInternalServerError)
 		return
 	}
-	s.setAdminCookie(w, raw, adminSessionLifetime)
+	s.setAdminCookie(w, newRaw, adminSessionLifetime)
 	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// passcodeRetired answers the request if a passkey has replaced the passcode.
+func (s *Server) passcodeRetired(w http.ResponseWriter, raw, next string) bool {
+	passkeys, err := s.store.ListPasskeys()
+	if err != nil {
+		http.Error(w, "could not check passkeys", http.StatusInternalServerError)
+		return true
+	}
+	if len(passkeys) == 0 {
+		return false
+	}
+	s.renderAdminLogin(w, http.StatusForbidden, raw, next, "The passcode no longer signs you in. Use a passkey or an owner link.")
+	return true
+}
+
+// newSignIn prepares a new secret for a session that is about to sign in.
+func (s *Server) newSignIn(session *store.AdminSession) (store.SignIn, string, error) {
+	raw, err := randomBase64(32)
+	return store.SignIn{
+		SessionID: session.ID, OldHash: session.SessionHash, NewHash: s.hashLowEntropy(raw), ExpiresAt: s.now().Add(adminSessionLifetime),
+	}, raw, err
 }
 
 func (s *Server) renderAdminLogin(w http.ResponseWriter, status int, raw, next, message string) {
@@ -169,16 +186,7 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleActivateDecision(w http.ResponseWriter, r *http.Request) {
-	if !parseAdminForm(w, r) {
-		return
-	}
-	if !s.validOrigin(r) {
-		http.Error(w, "invalid origin", http.StatusForbidden)
-		return
-	}
-	_, raw, err := s.adminSession(r)
-	if err != nil || !s.validCSRF(raw, r.FormValue("csrf")) {
-		http.Error(w, "invalid csrf token", http.StatusForbidden)
+	if _, _, ok := s.postSession(w, r); !ok {
 		return
 	}
 	decision := r.FormValue("decision")
@@ -209,11 +217,7 @@ func (s *Server) handleAdminTokens(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminTokenRevoke(w http.ResponseWriter, r *http.Request) {
-	if !parseAdminForm(w, r) {
-		return
-	}
-	if _, ok := s.validatedAdminSession(r); !ok {
-		http.Error(w, "invalid form", http.StatusForbidden)
+	if _, _, ok := s.postSession(w, r); !ok {
 		return
 	}
 	if err := s.store.RevokeAPIToken(r.PathValue("id"), s.now()); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -224,12 +228,8 @@ func (s *Server) handleAdminTokenRevoke(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
-	if !parseAdminForm(w, r) {
-		return
-	}
-	session, ok := s.validatedAdminSession(r)
+	session, _, ok := s.postSession(w, r)
 	if !ok {
-		http.Error(w, "invalid form", http.StatusForbidden)
 		return
 	}
 	if err := s.store.DeleteAdminSession(session.ID); err != nil {

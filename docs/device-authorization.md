@@ -37,6 +37,9 @@ The owner signs in on the control origin in one of three ways. Each starts a
   exists. After that the server refuses it, even when it is right. It stays the
   signing key, so existing sessions and device tokens carry over.
 
+Every sign-in replaces the session cookie, so one copied from before it stops
+working. Waymark pages already open in other tabs have to be reloaded.
+
 A passkey challenge is random, lasts 5 minutes, belongs to one session, and is
 deleted by the first attempt that uses it.
 
@@ -88,6 +91,8 @@ not passkeys, owner links, or device tokens.
 - Pending grants are capped per source and per instance.
 - The CSP allows one script by its full address, `/admin/sign-in.js` on the
   control origin. Inline and third-party scripts are blocked.
+- At most 256 browsers that haven't signed in keep a session. A new one replaces
+  the oldest, so visitors can't use up the sessions the owner needs.
 - Control responses are non-cacheable and include a restrictive CSP,
   `Referrer-Policy: same-origin`, framing protection, and MIME sniffing
   protection.

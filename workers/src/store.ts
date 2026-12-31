@@ -6,17 +6,13 @@
 // D1 does not expose interactive multi-statement transactions to Workers code
 // the way database/sql's Tx does (batch() runs a fixed list of statements,
 // not "read a value, decide in JS, then write" the way Go's CreateDeviceAuthorization
-// or PollDeviceAuthorization do). Most methods below perform their guard-check
-// SELECT and their write as separate sequential statements rather than a
-// single atomic transaction. For a single-owner self-hosted deployment (the
-// documented use case) this is an accepted, intentional gap: the practical
-// race window (two device-code requests from the same source within the same
-// request tick) does not threaten confidentiality or integrity, only (at
-// most) an off-by-one on a rate/limit counter.
+// or PollDeviceAuthorization do). So every limit and every one-time claim below
+// puts its check inside the writing statement, or in one db.batch(). A separate
+// SELECT first is only for choosing an error message: parallel requests all
+// pass it.
 //
-// pollDeviceAuthorization's approved -> consumed transition is the one path
-// where a race would mint duplicate valid tokens, so it does not rely on that
-// accepted gap: the guarded claim (UPDATE ... WHERE status = 'approved') and
+// pollDeviceAuthorization's approved -> consumed transition would mint duplicate
+// valid tokens if two requests raced, so the guarded claim (UPDATE ... WHERE status = 'approved') and
 // the token INSERT run together in one db.batch(), which D1 executes
 // sequentially inside a single implicit transaction — so an INSERT failure
 // rolls the claim back instead of burning the grant, and the INSERT itself is
@@ -29,15 +25,16 @@ import type {
   APIToken,
   AdminSession,
   CreateGrantOutcome,
-  CreateSessionOutcome,
   DecideOutcome,
   DeviceAuthorization,
   D1Like,
+  D1PreparedLike,
   GrantLookupOutcome,
   Page,
   PageMeta,
   Passkey,
   PollOutcome,
+  SignIn,
 } from "./types";
 import { ConflictError, NotFoundError } from "./types";
 
@@ -241,26 +238,14 @@ export async function createDeviceAuthorization(
   perSource: number,
   perInstance: number,
 ): Promise<CreateGrantOutcome> {
-  const sourceCountRow = await db
-    .prepare(
-      `SELECT count(*) AS n FROM device_authorizations WHERE source_key = ? AND status = 'pending' AND expires_at > ?`,
-    )
-    .bind(g.sourceKey, g.createdAt)
-    .first<{ n: number }>();
-  const totalCountRow = await db
-    .prepare(`SELECT count(*) AS n FROM device_authorizations WHERE status = 'pending' AND expires_at > ?`)
-    .bind(g.createdAt)
-    .first<{ n: number }>();
-  const sourceCount = Number(sourceCountRow?.n ?? 0);
-  const totalCount = Number(totalCountRow?.n ?? 0);
-  if (sourceCount >= perSource || totalCount >= perInstance) {
-    return { kind: "limit_reached" };
-  }
-  await db
+  // The counts are part of the INSERT, so parallel requests can't all pass them.
+  const result = await db
     .prepare(
       `INSERT INTO device_authorizations
         (id, device_code_hash, device_secret_hash, user_code_hash, device_label, scopes, source_key, source_hint, status, created_at, expires_at, poll_interval_seconds)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?
+       WHERE (SELECT count(*) FROM device_authorizations WHERE source_key = ? AND status = 'pending' AND expires_at > ?) < ?
+         AND (SELECT count(*) FROM device_authorizations WHERE status = 'pending' AND expires_at > ?) < ?`,
     )
     .bind(
       g.id,
@@ -274,9 +259,14 @@ export async function createDeviceAuthorization(
       g.createdAt,
       g.expiresAt,
       g.pollIntervalSeconds,
+      g.sourceKey,
+      g.createdAt,
+      perSource,
+      g.createdAt,
+      perInstance,
     )
     .run();
-  return { kind: "created" };
+  return { kind: (result.meta.changes ?? 0) > 0 ? "created" : "limit_reached" };
 }
 
 export async function deviceAuthorizationByUserCode(
@@ -457,21 +447,26 @@ export async function listApiTokens(db: D1Like): Promise<APIToken[]> {
 
 // --- admin sessions -------------------------------------------------------------
 
-const MAX_ADMIN_SESSIONS = 256;
+const MAX_ANONYMOUS_SESSIONS = 256;
 
-export async function createAdminSession(db: D1Like, session: AdminSession): Promise<CreateSessionOutcome> {
-  await db.prepare(`DELETE FROM admin_sessions WHERE expires_at <= ?`).bind(session.createdAt).run();
-  const countRow = await db.prepare(`SELECT count(*) AS n FROM admin_sessions`).first<{ n: number }>();
-  if (Number(countRow?.n ?? 0) >= MAX_ADMIN_SESSIONS) {
-    return { kind: "limit_reached" };
-  }
-  await db
-    .prepare(
-      `INSERT INTO admin_sessions (id, session_hash, authenticated, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
-    )
-    .bind(session.id, session.sessionHash, session.authenticated ? 1 : 0, session.createdAt, session.expiresAt)
-    .run();
-  return { kind: "created" };
+/** Keeps at most MAX_ANONYMOUS_SESSIONS that haven't signed in. A new one pushes
+ * out the oldest: refusing it instead would let visitors who fill the cap keep
+ * the owner from signing in. */
+export async function createAdminSession(db: D1Like, session: AdminSession): Promise<void> {
+  await db.batch([
+    db.prepare(`DELETE FROM admin_sessions WHERE expires_at <= ?`).bind(session.createdAt),
+    db
+      .prepare(
+        `INSERT INTO admin_sessions (id, session_hash, authenticated, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .bind(session.id, session.sessionHash, session.authenticated ? 1 : 0, session.createdAt, session.expiresAt),
+    db
+      .prepare(
+        `DELETE FROM admin_sessions WHERE authenticated = 0 AND rowid <=
+         (SELECT rowid FROM admin_sessions WHERE authenticated = 0 ORDER BY rowid DESC LIMIT 1 OFFSET ?)`,
+      )
+      .bind(MAX_ANONYMOUS_SESSIONS),
+  ]);
 }
 
 export async function adminSessionByHash(db: D1Like, hash: string, now: string): Promise<AdminSession | null> {
@@ -489,8 +484,21 @@ export async function adminSessionByHash(db: D1Like, hash: string, now: string):
   };
 }
 
-export async function authenticateAdminSession(db: D1Like, id: string, expiresAt: string): Promise<void> {
-  await db.prepare(`UPDATE admin_sessions SET authenticated = 1, expires_at = ? WHERE id = ?`).bind(expiresAt, id).run();
+/** Authenticates the session if it still has its old secret and the SQL condition
+ * holds. Everything is one UPDATE, so nothing can change in between. */
+function signIn(db: D1Like, s: SignIn, condition: string, ...args: unknown[]): D1PreparedLike {
+  return db
+    .prepare(
+      `UPDATE admin_sessions SET session_hash = ?, authenticated = 1, expires_at = ?
+       WHERE id = ? AND session_hash = ? AND ${condition}`,
+    )
+    .bind(s.newHash, s.expiresAt, s.sessionId, s.oldHash, ...args);
+}
+
+/** Returns false once any passkey exists. */
+export async function signInWithPasscode(db: D1Like, s: SignIn): Promise<boolean> {
+  const result = await signIn(db, s, `NOT EXISTS (SELECT 1 FROM passkeys)`).run();
+  return (result.meta.changes ?? 0) > 0;
 }
 
 export async function deleteAdminSession(db: D1Like, id: string): Promise<void> {
@@ -543,24 +551,18 @@ export async function removePasskey(db: D1Like, id: string, rpId: string): Promi
   return (await db.prepare(`SELECT 1 AS n FROM passkeys WHERE id = ?`).bind(id).first()) ? "last" : "not_found";
 }
 
-/** Records the use of a verified passkey and authenticates the session. Returns
+/** Records the use of a verified passkey and signs the session in. Returns
  * false if the passkey was removed meanwhile. */
 export async function signInWithPasskey(
   db: D1Like,
   id: string,
   signCount: number,
-  sessionId: string,
   now: string,
-  sessionExpiresAt: string,
+  s: SignIn,
 ): Promise<boolean> {
   const [, session] = await db.batch([
     db.prepare(`UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?`).bind(signCount, now, id),
-    db
-      .prepare(
-        `UPDATE admin_sessions SET authenticated = 1, expires_at = ?
-         WHERE id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE id = ?)`,
-      )
-      .bind(sessionExpiresAt, sessionId, id),
+    signIn(db, s, `EXISTS (SELECT 1 FROM passkeys WHERE id = ?)`, id),
   ]);
   return (session?.meta.changes ?? 0) > 0;
 }
@@ -597,24 +599,18 @@ export async function takePasskeyChallenge(
   return row && row.expires_at > now ? row.challenge : null;
 }
 
-/** Authenticates the session and deletes the link in one transaction, so a link
+/** Signs the session in and deletes the link in one transaction, so a link
  * can sign in only one session. Returns false for a used, expired, or unknown
  * link. scripts/owner-link.mjs creates the rows. */
 export async function useOwnerLink(
   db: D1Like,
   secretHash: string,
-  sessionId: string,
   now: string,
-  sessionExpiresAt: string,
+  s: SignIn,
 ): Promise<boolean> {
   const [session] = await db.batch([
-    db
-      .prepare(
-        `UPDATE admin_sessions SET authenticated = 1, expires_at = ?
-         WHERE id = ? AND EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ?)`,
-      )
-      .bind(sessionExpiresAt, sessionId, secretHash, now),
-    db.prepare(`DELETE FROM owner_links WHERE secret_hash = ?`).bind(secretHash),
+    signIn(db, s, `EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ?)`, secretHash, now),
+    db.prepare(`DELETE FROM owner_links WHERE secret_hash = ? AND changes() = 1`).bind(secretHash),
   ]);
   return (session?.meta.changes ?? 0) > 0;
 }

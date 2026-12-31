@@ -185,6 +185,10 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
   hostname, and user verification is required. The passcode signs in only while no
   passkey exists, checked on the server. `WAYMARK_ADMIN_PASSCODE` stays the HMAC
   key, so don't rename it. The last working passkey can't be removed.
+- **Limits and one-time claims check inside the write.** In the Workers port, put
+  the condition in the `INSERT`, `UPDATE`, or `db.batch()`, never in an earlier
+  `SELECT`. Every sign-in goes through `signIn` in the store, which also replaces
+  the session secret.
 - **Owner links are spent by POST, never by GET**, so link previews can't use one
   up. The secret stays after `#` and only its hash is stored.
 - **Control pages run one script**, `/admin/sign-in.js`, allowed by its full URL in

@@ -98,7 +98,7 @@ func (s *Server) postSession(w http.ResponseWriter, r *http.Request) (*store.Adm
 	}
 	session, raw, err := s.adminSession(r)
 	if err != nil || !s.validCSRF(raw, r.FormValue("csrf")) {
-		http.Error(w, "This page has expired. Reload it and try again.", http.StatusForbidden)
+		http.Error(w, expiredPage, http.StatusForbidden)
 		return nil, "", false
 	}
 	return session, raw, true
@@ -172,15 +172,20 @@ func (s *Server) handlePasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	passkey, signCount, err := s.verifyPasskeyLogin(challenge, r.FormValue("credential"))
+	var in store.SignIn
+	var newRaw string
 	if err == nil {
-		err = s.store.SignInWithPasskey(passkey.ID, signCount, session.ID, s.now(), s.now().Add(adminSessionLifetime))
+		in, newRaw, err = s.newSignIn(session)
+	}
+	if err == nil {
+		err = s.store.SignInWithPasskey(passkey.ID, signCount, s.now(), in)
 	}
 	if err != nil {
 		log.Printf("passkey sign-in refused: %v", err)
 		s.renderAdminLogin(w, http.StatusUnauthorized, raw, next, "That passkey didn't work. It may have been removed. Try another one, or use an owner link.")
 		return
 	}
-	s.setAdminCookie(w, raw, adminSessionLifetime)
+	s.setAdminCookie(w, newRaw, adminSessionLifetime)
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
@@ -413,7 +418,10 @@ func (s *Server) handleOwnerLinkPost(w http.ResponseWriter, r *http.Request) {
 		s.renderOwnerLink(w, http.StatusTooManyRequests, raw, "Too many attempts. Wait 15 minutes, then make a new link.")
 		return
 	}
-	err := s.store.UseOwnerLink(hashHighEntropy(r.FormValue("secret")), session.ID, s.now(), s.now().Add(adminSessionLifetime))
+	in, newRaw, err := s.newSignIn(session)
+	if err == nil {
+		err = s.store.UseOwnerLink(hashHighEntropy(r.FormValue("secret")), s.now(), in)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		s.renderOwnerLink(w, http.StatusUnauthorized, raw, "This link was already used or has expired. Make a new one.")
 		return
@@ -423,6 +431,6 @@ func (s *Server) handleOwnerLinkPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not use owner link", http.StatusInternalServerError)
 		return
 	}
-	s.setAdminCookie(w, raw, adminSessionLifetime)
+	s.setAdminCookie(w, newRaw, adminSessionLifetime)
 	http.Redirect(w, r, "/admin/passkeys", http.StatusSeeOther)
 }

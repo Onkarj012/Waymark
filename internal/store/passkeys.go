@@ -89,9 +89,9 @@ func (s *Store) RemovePasskey(id, rpID string) error {
 	return ErrLastPasskey
 }
 
-// SignInWithPasskey records the use of a verified passkey and authenticates
-// the session. It returns ErrNotFound if the passkey was removed meanwhile.
-func (s *Store) SignInWithPasskey(id string, signCount uint32, sessionID string, now, sessionExpires time.Time) error {
+// SignInWithPasskey records the use of a verified passkey and signs the session
+// in. It returns ErrNotFound if the passkey was removed meanwhile.
+func (s *Store) SignInWithPasskey(id string, signCount uint32, now time.Time, in SignIn) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("begin passkey sign-in: %w", err)
@@ -100,13 +100,8 @@ func (s *Store) SignInWithPasskey(id string, signCount uint32, sessionID string,
 	if _, err := tx.Exec(`UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?`, signCount, now.UTC().Format(rfc), id); err != nil {
 		return fmt.Errorf("record passkey use: %w", err)
 	}
-	res, err := tx.Exec(`UPDATE admin_sessions SET authenticated = 1, expires_at = ?
-		WHERE id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE id = ?)`, sessionExpires.UTC().Format(rfc), sessionID, id)
-	if err != nil {
-		return fmt.Errorf("authenticate passkey session: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	if err := signIn(tx, in, `EXISTS (SELECT 1 FROM passkeys WHERE id = ?)`, id); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit passkey sign-in: %w", err)
@@ -156,23 +151,17 @@ func (s *Store) CreateOwnerLink(secretHash string, createdAt, expiresAt time.Tim
 	return nil
 }
 
-// UseOwnerLink authenticates the session and deletes the link in one
+// UseOwnerLink signs the session in and deletes the link in one
 // transaction, so a link can sign in only one session. It returns ErrNotFound
 // for a used, expired, or unknown link.
-func (s *Store) UseOwnerLink(secretHash, sessionID string, now, sessionExpires time.Time) error {
+func (s *Store) UseOwnerLink(secretHash string, now time.Time, in SignIn) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("begin owner link: %w", err)
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE admin_sessions SET authenticated = 1, expires_at = ?
-		WHERE id = ? AND EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ?)`,
-		sessionExpires.UTC().Format(rfc), sessionID, secretHash, now.UTC().Format(rfc))
-	if err != nil {
-		return fmt.Errorf("authenticate owner link session: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	if err := signIn(tx, in, `EXISTS (SELECT 1 FROM owner_links WHERE secret_hash = ? AND expires_at > ?)`, secretHash, now.UTC().Format(rfc)); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM owner_links WHERE secret_hash = ?`, secretHash); err != nil {
 		return fmt.Errorf("spend owner link: %w", err)
