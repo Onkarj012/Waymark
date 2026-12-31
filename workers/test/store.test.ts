@@ -23,7 +23,7 @@ import {
   touchApiToken,
   signInWithPasscode,
 } from "../src/store";
-import { NotFoundError, type APIToken, type DeviceAuthorization, type Page } from "../src/types";
+import { NotFoundError, type APIToken, type D1Like, type D1PreparedLike, type DeviceAuthorization, type Page } from "../src/types";
 import { rateLimitAllow } from "../src/ratelimit";
 
 let db: FakeD1;
@@ -228,6 +228,32 @@ describe("device authorizations", () => {
     expect(raceTokens).toHaveLength(1);
     expect(raceTokens[0]?.id).toBe("winner");
     expect(await apiTokenByHash(db, "loser-hash", nowIso())).toBeNull();
+  });
+
+  it("poll: two polls that both saw the approval issue one token, without relying on changes()", async () => {
+    const grant = makeGrant({ id: "both-grant", deviceCodeHash: "both-code", userCodeHash: "both-user" });
+    await createDeviceAuthorization(db, grant, 5, 50);
+    await decideDeviceAuthorization(db, grant.userCodeHash, "approved", nowIso());
+    const poll = (via: D1Like, id: string) =>
+      pollDeviceAuthorization(via, grant.deviceCodeHash, grant.deviceSecretHash, nowIso(), makeToken({ id, tokenHash: id }));
+    // A D1 where changes() doesn't carry over from one statement to the next.
+    const forgetful: D1Like = {
+      prepare: (query) => db.prepare(query),
+      batch: async <T>(statements: D1PreparedLike[]) => {
+        const results = await db.batch<T>(statements.flatMap((s) => [s, db.prepare("DELETE FROM passkeys WHERE 0")]));
+        return results.filter((_, i) => i % 2 === 0);
+      },
+    };
+    // The late poll reads the approved grant, then the other one runs first.
+    const late: D1Like = {
+      prepare: (query) => db.prepare(query),
+      batch: async <T>(statements: D1PreparedLike[]) => {
+        expect((await poll(forgetful, "first")).kind).toBe("issued");
+        return forgetful.batch<T>(statements);
+      },
+    };
+    expect((await poll(late, "late")).kind).toBe("consumed");
+    expect((await listApiTokens(db)).map((t) => t.id)).toEqual(["first"]);
   });
 
   it("poll: denied and expired grants report their terminal state", async () => {
