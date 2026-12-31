@@ -17,16 +17,28 @@ time.
 | An instance exists and its address should change | [Choose and change your domain](domains.md) |
 | An instance exists and needs an upgrade | [Look after your instance](operations.md#upgrade) |
 
-For a new Cloudflare instance, ask whether they want their own domain before
-running `configure`. Default to the free addresses.
+For a new Cloudflare instance, ask whether they want their own domain. Default to
+the free addresses. Then, from `workers/`:
+
+1. Run `npm ci`, then `npm run -s setup -- --dry-run --json`. If `ok` is `false`,
+   `error` says what is missing. Ask the owner for it, add it to the command, and
+   run it again.
+2. Show the owner `account` and `plan`, and get a yes.
+3. Run the same command with `--yes` in place of `--dry-run`. If it fails, `next`
+   is the command to run.
+4. Give the owner the commands in `owner_steps`. They run `npm run owner-link`
+   themselves, in their own terminal.
+
+If the output has `needs_yes`, something with the same name already exists. Show
+the owner every line. Add `--use-existing` only if they agree to it.
 
 ## 2. Leave these to the owner
 
-- **The admin passcode.** The owner creates it, stores it, and types it at the
-  `wrangler secret put` prompt and in the browser. Never ask for it, and never
-  run the command that generates it, because its output would reach you.
+- **The signing key**, `WAYMARK_ADMIN_PASSCODE`. On Cloudflare, setup makes it and
+  shows it to nobody. Never ask for it, print it, or replace it.
 - **Owner links.** Never run `npm run owner-link` or `server owner-link` yourself.
-  Whoever sees the link can become the owner.
+  Whoever sees the link can become the owner. `npm run setup` doesn't make one
+  when it runs without a terminal, so don't give it one.
 - **Browser approvals**, both `wrangler login` and `waymark login`. Give the
   owner the link and wait. Both commands print a link and then keep running, so
   start them in the background, read the link from the output, and leave them
@@ -41,7 +53,7 @@ running `configure`. Default to the free addresses.
 - Before changing an existing checkout, run `git status --short --branch` and
   keep any local changes.
 - Keep existing `workers/wrangler.control.toml` and `wrangler.content.toml`.
-  They describe a live instance. To change addresses, run `configure` with
+  They describe a live instance. `npm run setup` never changes them. To change addresses, run `configure` with
   `--dry-run --json` first and show the result. Use `--force` only when the
   owner asks to replace the files.
 - Keep the two addresses separate.
@@ -60,4 +72,4 @@ Setup is complete when all of these are true:
 - For a changed domain, an old page link lands on the new address.
 
 Report the instance address, device name, scopes, and test page link. Leave out
-tokens and the passcode.
+tokens and the signing key.
