@@ -43,6 +43,29 @@ working. Waymark pages already open in other tabs have to be reloaded.
 A passkey challenge is random, lasts 5 minutes, belongs to one session, and is
 deleted by the first attempt that uses it.
 
+## Invites
+
+An invite connects a computer without an approval on the spot. The owner makes it
+at `/admin/tokens` with a name and read-only or full access. Read-only is the
+default. The page shows `waymark join '<control address>/join#<secret>'` once.
+
+- The invite works once and expires after 24 hours. At most 20 can be open. The
+  owner can cancel an open one. The database keeps only a SHA-256 hash.
+- Only a signed-in owner session can make, list, or cancel invites, with the same
+  origin and CSRF checks as other forms. A device token can't.
+- The secret sits after `#`, so it never reaches a server log. Opening the link in
+  a browser uses nothing up. The page shows the command and sends the secret nowhere.
+- `waymark join` posts the secret to `/api/auth/join` and gets a normal device
+  token with the invite's name and access. The token is added and the invite
+  deleted in one transaction, which checks the expiry against the database's clock.
+  So two computers can't both use an invite, and a failure leaves it open.
+
+Before it uses the invite, the CLI checks that the link is on the control origin
+from discovery and that it can save the result. It never follows a redirect, stops
+if `WAYMARK_TOKEN` is set, and asks before it replaces access to another instance.
+`--force` skips that question. Access it replaces on the same instance is revoked
+after the new token is saved.
+
 ## CLI Flow
 
 ```bash
@@ -87,15 +110,16 @@ when the setting is 1, so "Last used" can lag by a day. Renewal never shortens a
 expiry and never revives a revoked or expired token.
 
 **The trade-off:** a stolen token that stays in use does not run out by itself.
-The owner has to revoke it at `/admin/tokens`, which shows when each device was
-last used and when unused access ends.
+The owner has to remove it at `/admin/tokens`, which shows when each device was
+last used and points out those unused for 30 days.
 
 `GET /api/auth` returns `renewal_days`. Servers without it have fixed expiries.
 `waymark status` reports the credential kind, label, scopes, and how long access
 lasts. `waymark logout` attempts server-side revocation and
 always removes the local config, even when the service is unreachable.
 
-The admin UI lists active and revoked tokens at `/admin/tokens`. Owner sessions
+The Devices page at `/admin/tokens` lists only devices that have access. Removing
+one ends its access at once and keeps the pages it published. Owner sessions
 last 30 days and use an opaque database-backed, host-only, `HttpOnly`,
 `SameSite=Strict` cookie. Production cookies are `Secure`. Every state-changing
 form requires an HMAC CSRF token bound to the session and an exact control-origin
@@ -110,13 +134,16 @@ not passkeys, owner links, or device tokens.
 
 - Device grants expire after 10 minutes.
 - Polling begins at 5 seconds and progressively slows premature clients.
-- Creation, polling, code lookup, passcode and passkey sign-in, owner links, and
-  passkey changes are rate limited. The counts are in the database, so a restart
+- Creation, polling, code lookup, passcode and passkey sign-in, owner links,
+  invites, and passkey changes are rate limited. The counts are in the database, so a restart
   doesn't reset them. If one can't be read, the request is refused.
 - Limits count each IPv4 address, and each /64 network for IPv6.
 - Pending grants are capped per source and per instance.
+- Names are shown without invisible and direction-changing characters, and apart
+  from the text around them, so a name can't pose as part of the page.
 - The CSP allows one script by its full address, `/admin/sign-in.js` on the
-  control origin. Inline and third-party scripts are blocked.
+  control origin. Inline and third-party scripts are blocked. The only font comes
+  from the control origin, and the only image is the favicon.
 - At most 256 browsers that haven't signed in keep a session. A new one replaces
   the oldest, so visitors can't use up the sessions the owner needs.
 - Control responses are non-cacheable and include a restrictive CSP,

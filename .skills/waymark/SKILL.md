@@ -153,7 +153,11 @@ when this computer has a browser, and waits. Give the owner the link and code.
 The owner approves in a browser, on this computer or a phone. Flags such as
 `--read-only` or `--device-name "<name>"` go before the address. If it says this
 computer is already connected, continue. Access renews while it is used. Never
-request, print, or store the admin passcode.
+request, print, or store the admin passcode or an owner link.
+
+An invite link, `https://.../join#...`, is a secret. Prefer that the user runs
+`waymark join '<invite link>'` themselves. If they give you the link, use it only in
+that command, and never repeat, save, or publish it.
 
 ## Inspect Before Publishing
 

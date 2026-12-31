@@ -46,6 +46,13 @@ The saved access still works, so there is nothing to do. To replace it, run
 That variable overrides the saved login. Run `unset WAYMARK_TOKEN`, then log in
 again. If it comes back in a new terminal, remove it from your shell profile.
 
+**`this invite was already used, was cancelled, or has expired`**
+An invite works once, within 24 hours. Ask the owner for a new one. If you didn't use
+it, tell them: they should remove that computer from their Devices page.
+
+**`that is not a whole invite link`**
+Copy the whole command from the owner, with the quotes around the link.
+
 **The browser doesn't open during `waymark login`**
 Open the printed link yourself, on any device where the owner can sign in. The
 CLI doesn't open a browser over SSH, in CI, or without a display.

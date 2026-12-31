@@ -192,7 +192,7 @@ Leave it `"false"` (the default) for a standard Cloudflare-fronted deployment.
 `workers/migrations/` mirrors `internal/store/store.go`'s `migrate()`
 column-for-column and index-for-index: `pages`, `device_authorizations`,
 `api_tokens`, `admin_sessions`, `assets`, `passkeys`, `passkey_challenges`,
-`owner_links`, and `rate_limits` have identical names, types, and indexes in both
+`owner_links`, `invites`, and `rate_limits` have identical names, types, and indexes in both
 backends. Asset bytes live in a BLOB column; each asset is capped at 1,500,000
 bytes so a row stays under D1's 2,000,000-byte limit.
 

@@ -62,6 +62,7 @@ HTML converts it atomically to raw.
 | `cmd/server/owner_link.go` | `server owner-link`: makes a one-time owner link in the server's database |
 | `cmd/waymark/main.go` | CLI commands (`create`/`list`/`get`/`update`/`delete`/`login`/…) |
 | `cmd/waymark/asset.go` | `waymark asset upload/list/get/delete` |
+| `cmd/waymark/join.go` | `waymark join`: exchanges an invite for a device token |
 | `cmd/waymark/config.go` | CLI token storage and server/token resolution |
 | `internal/asset/asset.go` | asset contract: name rules, extension → Content-Type table, size limit |
 | `internal/render/render.go` | raw complete-document validator and legacy hosted wrapper |
@@ -70,6 +71,9 @@ HTML converts it atomically to raw.
 | `internal/web/server.go` | host gating, scoped auth, legacy themed rendering, JSON handlers |
 | `internal/web/assets.go` | asset API handlers and public serving (ranges, CORS, sandbox CSP) |
 | `internal/web/admin.go` | owner pages: sign-in, device approval, device tokens, control CSP |
+| `internal/web/invites.go` | one-time invites: make, cancel, the `/join` page, and `/api/auth/join` |
+| `internal/web/owner-pages.html`, `owner_pages.go` | HTML and wording of the owner pages. `workers/src/owner-pages.ts` holds the same in TypeScript |
+| `internal/web/owner.css`, `overpass.woff2` | stylesheet and font of the owner pages; the Workers port embeds these same files |
 | `internal/web/passkeys.go` | passkey sign-in and management, one-time owner links |
 | `internal/web/sign-in.js` | the only script on control pages; the Workers port embeds this same file |
 | `internal/store/passkeys.go` | passkeys, single-use challenges, owner-link hashes |
@@ -194,11 +198,19 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
 - **Owner links are spent by POST, never by GET**, so link previews can't use one
   up. The secret stays after `#` and only its hash is stored.
 - **Control pages run one script**, `/admin/sign-in.js`, allowed by its full URL in
-  the CSP. No inline script, no third-party script, no front-end build step.
+  the CSP. No inline script or style, no third-party script, no front-end build step.
+  The CSP also allows fonts from the same origin and `/favicon.svg`, nothing more.
 - **Device tokens renew on use.** Each use moves the expiry to now plus
   `WAYMARK_TOKEN_TTL_DAYS`, written at most once a day. The conditions live in the
   `UPDATE` (`UseAPIToken`, `useApiToken`): never shorten an expiry, never revive a
   revoked or expired token.
+- **Invites are spent by POST, never by GET**, and give a normal device token. Only an
+  owner session can make, list, or cancel them. The token INSERT checks the expiry
+  and runs in one transaction with the DELETE that spends the invite.
+- **Names come from other people.** On owner pages, show one only through
+  `shownName` and inside `<bdi>`.
+- **A person never gets an unstyled page on the control origin.** Use `s.problem`, or
+  `problemPage` in the Workers port. `/api/` keeps JSON.
 - **`waymark login` prints before it opens a browser**, and opens only a link on
   the discovered control origin, never through a shell. Tests replace
   `openBrowser`, and scripts pass `--no-browser`.
@@ -213,7 +225,10 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
 
 ## Common tasks
 
-- **Change the look** → edit `theme/theme.css`, reopen `theme/demo.html` to
+- **Change the owner pages** → edit `internal/web/owner.css` or both copies of the
+  HTML, run `npm run generate:theme` in `workers/`, then `scripts/e2e/login-browser.mjs`
+  against both servers. A changed font needs a new file name.
+- **Change the look of legacy pages** → edit `theme/theme.css`, reopen `theme/demo.html` to
   inspect, rebuild the server (it re-embeds). Everything is driven by the CSS
   variables at the top of the file.
 - **Add an API endpoint** → register the route in `NewConfigured()` (`internal/web/server.go`),
@@ -236,7 +251,8 @@ public framing and noindex headers, and page/asset-path log redaction. Add focus
 - Don't commit secrets. `.env` and the SQLite files (`*.db`, `-wal`, `-shm`) are
   gitignored; the CLI's `config.json` lives outside the repo.
 - Upgrading a Workers deployment needs `npm run d1:migrate:remote` before
-  deploying. `0002_assets.sql` adds assets and `0003_passkeys.sql` adds sign-in.
+  deploying. `0002_assets.sql` adds assets, `0003_passkeys.sql` adds sign-in, and
+  `0004_invites.sql` adds invites.
 - SQLite uses WAL mode. Back up the complete database state during a write
   pause instead of copying only the main `.db` file.
 
