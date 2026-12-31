@@ -62,7 +62,7 @@ class Instance {
     mkdirSync(join(this.workers, "src"));
     cpSync(join(workersDir, "../theme"), join(this.root, "theme"), { recursive: true });
     mkdirSync(join(this.root, "internal/web"), { recursive: true });
-    copyFileSync(join(workersDir, "../internal/web/sign-in.js"), join(this.root, "internal/web/sign-in.js"));
+    cpSync(join(workersDir, "../internal/web"), join(this.root, "internal/web"), { recursive: true });
 
     const wrangler = join(this.root, "fake/wrangler");
     mkdirSync(join(wrangler, "bin"), { recursive: true });

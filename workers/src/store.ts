@@ -29,6 +29,7 @@ import type {
   D1Like,
   D1PreparedLike,
   GrantLookupOutcome,
+  Invite,
   Page,
   PageMeta,
   Passkey,
@@ -201,6 +202,7 @@ export async function deleteExpiredAuth(db: D1Like, nowIsoValue: string): Promis
     `DELETE FROM admin_sessions WHERE expires_at <= ?`,
     `DELETE FROM passkey_challenges WHERE expires_at <= ?`,
     `DELETE FROM owner_links WHERE expires_at <= ?`,
+    `DELETE FROM invites WHERE expires_at <= ?`,
   ]) {
     const result = await db.prepare(q).bind(nowIsoValue).run();
     total += result.meta.changes ?? 0;
@@ -446,11 +448,12 @@ export async function revokeApiToken(db: D1Like, id: string, now: string): Promi
   if (!(result.meta.changes ?? 0)) throw new NotFoundError("token not found");
 }
 
+/** Returns every token, the most recently used first. */
 export async function listApiTokens(db: D1Like): Promise<APIToken[]> {
   const result = await db
     .prepare(
       `SELECT id, token_hash, display_prefix, device_label, scopes, created_at, expires_at, last_used_at, revoked_at
-       FROM api_tokens ORDER BY created_at DESC`,
+       FROM api_tokens ORDER BY coalesce(last_used_at, created_at) DESC`,
     )
     .all<Record<string, unknown>>();
   return (result.results ?? []).map(rowToToken);
@@ -628,4 +631,67 @@ export async function useOwnerLink(
     db.prepare(`DELETE FROM owner_links WHERE secret_hash = ? AND ${SIGNED_IN}`).bind(secretHash, s.newHash),
   ]);
   return (session?.meta.changes ?? 0) > 0;
+}
+
+// --- invites -----------------------------------------------------------------------
+// Ports internal/store/invites.go.
+
+/** Returns false when maxOpen invites are already open. The count is part of the
+ * INSERT, so parallel requests can't all pass it. */
+export async function createInvite(db: D1Like, invite: Invite, secretHash: string, maxOpen: number): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `INSERT INTO invites (id, secret_hash, device_label, scopes, created_at, expires_at)
+       SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM invites WHERE expires_at > ${DB_NOW}) < ?`,
+    )
+    .bind(invite.id, secretHash, invite.deviceLabel, invite.scopes, invite.createdAt, invite.expiresAt, maxOpen)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+/** Returns the open invites, newest first. */
+export async function listInvites(db: D1Like): Promise<Invite[]> {
+  const result = await db
+    .prepare(
+      `SELECT id, device_label, scopes, created_at, expires_at FROM invites
+       WHERE expires_at > ${DB_NOW} ORDER BY created_at DESC`,
+    )
+    .all<Record<string, unknown>>();
+  return (result.results ?? []).map((row) => ({
+    id: String(row.id),
+    deviceLabel: String(row.device_label),
+    scopes: String(row.scopes),
+    createdAt: String(row.created_at),
+    expiresAt: String(row.expires_at),
+  }));
+}
+
+/** Does nothing if the invite is already gone. */
+export async function cancelInvite(db: D1Like, id: string): Promise<void> {
+  await db.prepare(`DELETE FROM invites WHERE id = ?`).bind(id).run();
+}
+
+/** Adds the token with the invite's name and scopes, and deletes the invite in
+ * the same transaction. So one invite gives one token, and a failure leaves the
+ * invite open. Returns null for a used, cancelled, expired, or unknown invite. */
+export async function useInvite(
+  db: D1Like,
+  secretHash: string,
+  token: Pick<APIToken, "id" | "tokenHash" | "displayPrefix" | "createdAt" | "expiresAt">,
+): Promise<{ deviceLabel: string; scopes: string } | null> {
+  const [minted] = await db.batch<{ device_label: string; scopes: string }>([
+    db
+      .prepare(
+        `INSERT INTO api_tokens (id, token_hash, display_prefix, device_label, scopes, created_at, expires_at)
+         SELECT ?, ?, ?, device_label, scopes, ?, ? FROM invites WHERE secret_hash = ? AND expires_at > ${DB_NOW}
+         RETURNING device_label, scopes`,
+      )
+      .bind(token.id, token.tokenHash, token.displayPrefix, token.createdAt, token.expiresAt, secretHash),
+    // The token's ID is random, so it is stored only if the INSERT above added it.
+    db
+      .prepare(`DELETE FROM invites WHERE secret_hash = ? AND EXISTS (SELECT 1 FROM api_tokens WHERE id = ?)`)
+      .bind(secretHash, token.id),
+  ]);
+  const row = minted?.results?.[0];
+  return row ? { deviceLabel: row.device_label, scopes: row.scopes } : null;
 }

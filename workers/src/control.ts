@@ -13,6 +13,7 @@ import {
   handleDeviceCode,
   handleDeviceToken,
   handleDiscovery,
+  handleJoin,
   handleSelfRevoke,
 } from "./device-api";
 import { handleCreate, handleDelete, handleGetMeta, handleGetSource, handleList, handleUpdate } from "./pages-api";
@@ -27,7 +28,14 @@ import {
   handleAdminLogout,
   handleAdminTokenRevoke,
   handleAdminTokens,
+  handleInviteCancel,
+  handleInviteCreate,
+  handleJoinPage,
+  handleOwnerFont,
+  handleOwnerFontLicence,
+  problemPage,
   requireAdmin,
+  toDevices,
   type AdminCtx,
 } from "./admin";
 import {
@@ -54,18 +62,30 @@ function controlRouteAllowed(pathname: string): boolean {
     pathname === "/favicon.ico" ||
     pathname.startsWith("/api/") ||
     pathname === "/activate" ||
+    pathname === "/join" ||
     pathname.startsWith("/admin/")
   );
+}
+
+/** A path a person opens, so its errors are pages and not JSON or plain text. */
+function forPerson(pathname: string): boolean {
+  return !pathname.startsWith("/api/") && pathname !== "/healthz";
+}
+
+function nothingHere(ctx: AdminCtx, request: Request, status: number): Promise<Response> {
+  return problemPage(ctx, request, status, "There is no page here", "Check the address. Published pages have a different one.");
 }
 
 /** Stamps the control-origin security headers onto a response. Go's
  * ServeHTTP() applies setControlHeaders() to *every* control-host response
  * (server.go), not just the admin HTML — including all /api/* JSON such as
  * the device-token poll response that carries an access_token. Mirror that
- * by wrapping every response this worker returns. */
+ * by wrapping every response this worker returns. As in Go, a response that is
+ * the same for everyone may set a public Cache-Control of its own. */
 function applyControlHeaders(response: Response, controlUrl?: string): Response {
   const wrapped = new Response(response.body, response);
   for (const [key, value] of Object.entries(controlSecurityHeaders(controlUrl))) {
+    if (key === "Cache-Control" && response.headers.get(key)?.startsWith("public")) continue;
     wrapped.headers.set(key, value);
   }
   return wrapped;
@@ -115,10 +135,6 @@ async function dispatch(
     return Response.redirect(`${config.controlUrl}${url.pathname}${url.search}`, 308);
   }
   const hostMatches = host.toLowerCase() === config.controlHost.toLowerCase();
-  if (pathname !== "/healthz" && (!hostMatches || !controlRouteAllowed(pathname))) {
-    return new Response("misdirected request", { status: 421 });
-  }
-
   const adminCtx: AdminCtx = {
     db: env.DB,
     adminPasscode: config.adminPasscode,
@@ -128,7 +144,17 @@ async function dispatch(
     trustForwardedIp: config.trustForwardedIp,
   };
 
-  return route(request, env, config, adminCtx, pathname);
+  if (pathname !== "/healthz" && !(hostMatches && controlRouteAllowed(pathname))) {
+    if (hostMatches && forPerson(pathname)) return nothingHere(adminCtx, request, 421);
+    return new Response("misdirected request", { status: 421 });
+  }
+  try {
+    return await route(request, env, config, adminCtx, pathname);
+  } catch (err) {
+    if (!forPerson(pathname) || pathname.endsWith("/options")) throw err;
+    console.error(err);
+    return problemPage(adminCtx, request, 500, "Something went wrong", "Waymark could not finish that. Try again.");
+  }
 }
 
 async function requireScope(
@@ -232,6 +258,9 @@ async function route(
   if (pathname === "/api/auth/device/token" && method === "POST") {
     return handleDeviceToken(env.DB, request, config.adminPasscode, config.tokenTtlDays, config.trustForwardedIp);
   }
+  if (pathname === "/api/auth/join" && method === "POST") {
+    return handleJoin(env.DB, request, config.adminPasscode, config.tokenTtlDays, config.trustForwardedIp);
+  }
   if (pathname === "/api/auth/revoke" && method === "POST") {
     const credential = await requireScope(env, config, request, "pages:read");
     if (credential instanceof Response) return credential;
@@ -291,9 +320,22 @@ async function route(
     const tokenId = safeDecodeURIComponent(tokenRevokeMatch[1]!);
     return requireAdmin(adminCtx, request, () => handleAdminTokenRevoke(adminCtx, request, tokenId));
   }
-  if (pathname === "/admin/style.css" && method === "GET") {
-    return handleAdminCSS();
+  if (pathname === "/admin/invites" && method === "GET") {
+    return requireAdmin(adminCtx, request, async () => toDevices());
   }
+  if (pathname === "/admin/invites" && method === "POST") {
+    return requireAdmin(adminCtx, request, () => handleInviteCreate(adminCtx, request));
+  }
+  const inviteCancelMatch = pathname.match(/^\/admin\/invites\/([^/]+)\/cancel$/);
+  if (inviteCancelMatch && method === "POST") {
+    const inviteId = safeDecodeURIComponent(inviteCancelMatch[1]!);
+    return requireAdmin(adminCtx, request, () => handleInviteCancel(adminCtx, request, inviteId));
+  }
+  if (pathname === "/join" && method === "GET") return handleJoinPage(adminCtx);
+  if (pathname === "/admin/style.css" && method === "GET") return handleAdminCSS();
+  if (pathname === "/admin/overpass.woff2" && method === "GET") return handleOwnerFont();
+  if (pathname === "/admin/overpass-OFL.txt" && method === "GET") return handleOwnerFontLicence();
 
+  if (forPerson(pathname)) return nothingHere(adminCtx, request, 404);
   return new Response("not found", { status: 404, headers: controlSecurityHeaders() });
 }

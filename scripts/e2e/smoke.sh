@@ -9,7 +9,7 @@ P=http://pages.localhost:$PORT
 C=http://control.localhost:$PORT
 RES=(--resolve pages.localhost:$PORT:127.0.0.1 --resolve control.localhost:$PORT:127.0.0.1)
 export WAYMARK_CONFIG_DIR=$R/cfg
-rm -rf "$R/cfg" "$R/cfg-ro" "$R/db" "$R/work" "$R/jar" && mkdir -p "$R/db" "$R/work"
+rm -rf "$R/cfg" "$R/cfg-ro" "$R"/cfg-inv* "$R/db" "$R/work" "$R/jar" && mkdir -p "$R/db" "$R/work"
 umask 077
 openssl rand -base64 32 | tr -d '\n' > "$R/passcode"   # throwaway, never printed
 W=$R/work
@@ -191,11 +191,11 @@ WAYMARK_CONFIG_DIR=$R/cfg-ro "$BIN/waymark" asset upload $W/data.json > $W/ro3.o
 
 echo "### Admin token revoke (UI) of the read-only token"
 tokpage=$(curl -s "${RES[@]}" -b $R/jar $C/admin/tokens)
-echo "  tokens page lists labels: $(echo "$tokpage" | grep -oE '<strong>[^<]+</strong>' | tr '\n' ' ')"
+echo "  tokens page lists labels: $(echo "$tokpage" | grep -oE '<h2><bdi>[^<]+</bdi>' | tr '\n' ' ')"
 rid=$(echo "$tokpage" | python3 -I -c "
 import sys,re
 h=sys.stdin.read()
-for art in re.findall(r'<article>.*?</article>', h, re.S):
+for art in re.findall(r'<li>.*?</li>', h, re.S):
     if 'smoke-ro' in art:
         m=re.search(r'action=\"(/admin/tokens/[^\"]+/revoke)\"', art); c=re.search(r'name=\"csrf\" value=\"([^\"]+)\"', art)
         if m and c: print(m.group(1)+' '+c.group(1)); break")
@@ -205,6 +205,23 @@ if [ -n "$rid" ]; then
   echo "  ro status after revoke: $(WAYMARK_CONFIG_DIR=$R/cfg-ro "$BIN/waymark" status 2>&1 | head -2 | tr '\n' ' ')"
 else fail "could not find revoke form"; fi
 st=$(curl -s "${RES[@]}" -b $R/jar -o /dev/null -w '%{http_code}' -H "Origin: $P" --data "csrf=x" "$C/admin/tokens/x/revoke"); echo "  revoke with foreign Origin -> $st"
+
+echo "### Invite (two computers use one invite at the same time)"
+make_invite() { # $1 = name; prints the link
+  local csrf
+  csrf=$(curl -s "${RES[@]}" -b "$R/jar" $C/admin/tokens | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s "${RES[@]}" -b "$R/jar" -H "Origin: $C" --data-urlencode "csrf=$csrf" --data-urlencode "name=$1" --data-urlencode "access=read" "$C/admin/invites" |
+    grep -oE "$C/join#[A-Za-z0-9_-]{43}" | head -1
+}
+INVITE=$(make_invite smoke-invite)
+[ "$(code "$INVITE")" = 200 ] && pass "invite link opens in a browser" || fail "invite link: $(code "$INVITE")"
+WAYMARK_CONFIG_DIR=$R/cfg-inv1 "$BIN/waymark" join "$INVITE" > $W/inv1.out 2>&1 & J1=$!
+WAYMARK_CONFIG_DIR=$R/cfg-inv2 "$BIN/waymark" join "$INVITE" > $W/inv2.out 2>&1 & J2=$!
+wait $J1; E1=$?; wait $J2; E2=$?
+case "$E1 $E2" in "0 1"|"1 0") pass "one invite connects one computer" ;; *) fail "invite exits: $E1 $E2" ;; esac
+cat $W/inv1.out $W/inv2.out | grep -q "not change them" && pass "join says what the computer can do" || fail "join output: $(cat $W/inv1.out $W/inv2.out)"
+cat $W/inv1.out $W/inv2.out | grep -qF -- "${INVITE#*#}" && fail "join printed the secret" || pass "join never prints the secret"
+[ "$(ls $R/cfg-inv1/config.json $R/cfg-inv2/config.json 2>/dev/null | wc -l | tr -d ' ')" = 1 ] && pass "one computer saved access" || fail "saved configs"
 
 echo "### Owner link (two browsers use one link at the same time)"
 LINK=$(DB_PATH=$R/db/wm.db CONTROL_BASE_URL=$C "$BIN/server" owner-link --print | grep -E '^http.*#')
@@ -242,6 +259,7 @@ ls $R/cfg/config.json >/dev/null 2>&1 && fail "config remains after logout" || p
 
 echo "### Server log redaction"
 grep -qF -- "${LINK#*#}" $R/server.log && fail "owner link secret in server log" || pass "no owner link secret in server log"
+grep -qF -- "${INVITE#*#}" $R/server.log && fail "invite secret in server log" || pass "no invite secret in server log"
 grep -cE '/p/[A-Za-z0-9]{12}|/a/[A-Za-z0-9]{12}' $R/server.log | sed 's/^/  page\/asset ids in server log: /'
 stop_server
 echo "done"

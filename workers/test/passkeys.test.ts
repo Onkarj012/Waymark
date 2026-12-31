@@ -549,7 +549,7 @@ describe("sessions and sign-in", () => {
       const tab = Object.assign(new Browser(), { cookie: browser.cookie, csrf: old.csrf });
       for (const stale of ["/admin/login", LOGIN_OPTIONS, "/admin/owner-link", "/activate", ADD, "/admin/logout"]) {
         const res = await tab.post(stale);
-        expect([stale, res.status, await res.text()]).toEqual([stale, 403, expect.stringContaining("This page has expired.")]);
+        expect([stale, res.status, await res.text()]).toEqual([stale, 403, expect.stringContaining("This page has expired")]);
       }
       if (name === "owner link") await browser.addPasskey(device, "Laptop");
     }

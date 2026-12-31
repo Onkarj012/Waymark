@@ -11,7 +11,7 @@ C=http://control.localhost:$CP
 RES=(--resolve pages.localhost:$PP:127.0.0.1 --resolve control.localhost:$CP:127.0.0.1)
 export WAYMARK_CONFIG_DIR=$R/wcfg
 W=$R/wwork
-rm -rf "$R/wcfg" "$R/wcfg-ro" "$W" "$R/wjar" "$R/d1state" && mkdir -p "$W"
+rm -rf "$R/wcfg" "$R/wcfg-ro" "$R"/wcfg-inv* "$W" "$R/wjar" "$R/d1state" && mkdir -p "$W"
 umask 077
 pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; }
@@ -23,7 +23,7 @@ rm -f wrangler.control.toml wrangler.content.toml
 npm run -s configure -- --subdomain local-smoke --database-id 00000000-0000-4000-8000-000000000001 >/dev/null
 printf 'WAYMARK_ADMIN_PASSCODE="%s"\n' "$(cat $R/passcode)" > .dev.vars
 echo "### local D1 migrate"
-npx wrangler d1 migrations apply waymark --local --persist-to "$R/d1state" -c wrangler.control.toml 2>&1 | grep -E '0001|0002|0003|✅|applied|error' | head -8
+npx wrangler d1 migrations apply waymark --local --persist-to "$R/d1state" -c wrangler.control.toml 2>&1 | grep -E '0001|0002|0003|0004|✅|applied|error' | head -10
 VARS=(--var "PUBLIC_BASE_URL:$P" --var "CONTROL_BASE_URL:$C")
 npx wrangler dev -c wrangler.content.toml --ip 127.0.0.1 --port $PP --inspector-port 18611 --persist-to "$R/d1state" "${VARS[@]}" > $R/wd-content.log 2>&1 &
 CPID=$!
@@ -101,6 +101,23 @@ approve $W/ro.out; wait $LP
 WAYMARK_CONFIG_DIR=$R/wcfg-ro "$BIN/waymark" create --title RO $W/page.html > $W/ro2.out 2>&1; echo "  ro create exit=$? msg: $(head -1 $W/ro2.out)"
 WAYMARK_CONFIG_DIR=$R/wcfg-ro "$BIN/waymark" logout > $W/ro-logout.out 2>&1; echo "  ro logout(valid) exit=$? msg: $(tr '\n' ' ' < $W/ro-logout.out)"
 
+echo "### Invite (two computers use one invite at the same time)"
+make_invite() { # $1 = name; prints the link
+  local csrf
+  csrf=$(curl -s "${RES[@]}" -b "$R/wjar" $C/admin/tokens | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"$//')
+  curl -s "${RES[@]}" -b "$R/wjar" -H "Origin: $C" --data-urlencode "csrf=$csrf" --data-urlencode "name=$1" --data-urlencode "access=read" "$C/admin/invites" |
+    grep -oE "$C/join#[A-Za-z0-9_-]{43}" | head -1
+}
+INVITE=$(make_invite smoke-invite)
+[ "$(code "$INVITE")" = 200 ] && pass "invite link opens in a browser" || fail "invite link: $(code "$INVITE")"
+WAYMARK_CONFIG_DIR=$R/wcfg-inv1 "$BIN/waymark" join "$INVITE" > $W/inv1.out 2>&1 & J1=$!
+WAYMARK_CONFIG_DIR=$R/wcfg-inv2 "$BIN/waymark" join "$INVITE" > $W/inv2.out 2>&1 & J2=$!
+wait $J1; E1=$?; wait $J2; E2=$?
+case "$E1 $E2" in "0 1"|"1 0") pass "one invite connects one computer" ;; *) fail "invite exits: $E1 $E2" ;; esac
+cat $W/inv1.out $W/inv2.out | grep -q "not change them" && pass "join says what the computer can do" || fail "join output: $(cat $W/inv1.out $W/inv2.out)"
+cat $W/inv1.out $W/inv2.out | grep -qF -- "${INVITE#*#}" && fail "join printed the secret" || pass "join never prints the secret"
+[ "$(ls $R/wcfg-inv1/config.json $R/wcfg-inv2/config.json 2>/dev/null | wc -l | tr -d ' ')" = 1 ] && pass "one computer saved access" || fail "saved configs"
+
 echo "### Owner link (two browsers use one link at the same time)"
 LINK=$(cd "$WD" && npm run -s owner-link -- --local --persist-to "$R/d1state" --print | grep -E '^http.*#')
 use_link() { # $1 = cookie jar, $2 = secret
@@ -120,6 +137,7 @@ sleep 1; grep -iE 'sweep' $R/wd-control.log | tail -3 | sed 's/^/  /'
 
 echo "### Logs redaction"
 grep -qF -- "${LINK#*#}" $R/wd-control.log && fail "owner link secret in control log" || pass "no owner link secret in control log"
+grep -qF -- "${INVITE#*#}" $R/wd-control.log && fail "invite secret in control log" || pass "no invite secret in control log"
 echo "  page ids in content log: $(grep -cE "/p/$ID|/a/[A-Za-z0-9]{12}/" $R/wd-content.log)"
 
 killtree() { local c; for c in $(ps -o pid= --ppid "$1"); do killtree "$c"; done; kill "$1" 2>/dev/null; }

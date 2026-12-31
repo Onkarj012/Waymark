@@ -6,6 +6,7 @@
 - [Lost access](#lost-access)
 - [Lost or stolen computer](#lost-or-stolen-computer)
 - [Change the admin passcode](#change-the-admin-passcode)
+- [Invite a person](#invite-a-person)
 - [Remove a person](#remove-a-person)
 - [Shut it down](#shut-it-down)
 
@@ -84,9 +85,10 @@ npx wrangler d1 time-travel restore waymark --timestamp=2026-12-29T09:00:00Z -c 
 This replaces the whole database, so anything published after that moment is
 lost. Export a backup first.
 
-**After any restore, on Cloudflare or Docker,** open `/admin/tokens` and revoke
+**After any restore, on Cloudflare or Docker,** open `/admin/tokens` and remove
 again every device you had removed since that moment. A restore brings them
-back with working access. Check `/admin/passkeys` for removed passkeys too. A
+back with working access. Cancel any open invites too, because a used one can come
+back. Check `/admin/passkeys` for removed passkeys too. A
 restore also brings back deleted pages. If it predates your first passkey, the
 passcode signs you in again until you add one.
 
@@ -125,7 +127,8 @@ Never share the link. Whoever uses it becomes the owner.
 ## Lost or stolen computer
 
 1. Open `/admin/tokens` on your control address and sign in.
-2. Find the computer by name and choose **Revoke**. It loses access at once.
+2. Find the computer by name and choose **Remove**, then confirm. It loses access at
+   once. Pages it published stay up.
 3. From another computer, look for anything created or changed that you don't
    recognise. In the first list, check `updated_at` as well as the titles:
 
@@ -154,11 +157,24 @@ npx wrangler secret put WAYMARK_ADMIN_PASSCODE -c wrangler.control.toml
 
 The new passcode signs out every owner session and cancels waiting approvals.
 Passkeys keep working. **Approved devices keep working** too, so open
-`/admin/tokens` and revoke any you don't recognise.
+`/admin/tokens` and remove any you don't recognise. Open invites keep working too, so
+cancel those you don't need.
+
+## Invite a person
+
+1. Open `/admin/tokens` on your control address.
+2. Under **Invite a computer**, type a name and choose the access. Full access can
+   change or delete every page.
+3. Send the person the command. Use a private message, because whoever runs it first
+   gets the access. Waymark shows it only once.
+4. Once they have run it, the computer is in your list under the name you chose.
+
+An invite works once and expires after 24 hours. To stop an unused one, choose
+**Cancel** under **Open invites**. Make one invite for each computer.
 
 ## Remove a person
 
-Revoke each of their devices at `/admin/tokens`. Their pages stay up until you
+Remove each of their devices at `/admin/tokens`, and cancel their open invites. Their pages stay up until you
 delete them. Waymark doesn't record which device published a page.
 
 ## Shut it down

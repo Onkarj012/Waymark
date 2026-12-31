@@ -1,0 +1,262 @@
+{{/* The owner pages. workers/src/owner-pages.ts writes the same HTML, so change
+     both. Names come from other people: always show one inside bdi. */}}
+
+{{define "top"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} - Waymark</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/admin/style.css">
+<script src="/admin/sign-in.js" defer></script>
+</head>
+<body>
+{{if .SignedIn}}<header class="bar">
+  <a class="home" href="/admin/tokens" aria-label="Waymark devices"><svg viewBox="4 4 56 56" aria-hidden="true">{{template "arms"}}{{if .Waiting}}{{template "glyph-open"}}{{else}}{{template "arrow"}}{{end}}</svg></a>
+  <nav aria-label="Owner pages"><a href="/admin/tokens"{{if eq .Current "devices"}} aria-current="page"{{end}}>Devices{{if eq .Current "devices"}}{{template "row-full"}}{{end}}</a><a href="/admin/passkeys"{{if eq .Current "passkeys"}} aria-current="page"{{end}}>Passkeys{{if eq .Current "passkeys"}}{{template "row-full"}}{{end}}</a></nav>
+  <form method="post" action="/admin/logout">{{template "csrf" .}}<button class="sign-out" type="submit">Sign out</button></form>
+</header>
+{{end}}{{end}}
+
+{{define "bottom"}}
+</body>
+</html>
+{{end}}
+
+{{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+
+{{define "arms"}}<path class="arms" d="M4 4H16V32L4 44Z"/><path class="arms" d="M60 4H48V32L60 44Z"/>{{end}}
+{{define "arrow"}}<path class="arrow" d="M32 22 60 50V60H52L32 40 12 60H4V50Z"/>{{end}}
+{{define "glyph-open"}}<path class="glyph-open" d="M32 24.83 58 50.83V58H52.83L32 37.17 11.17 58H6V50.83Z"/>{{end}}
+{{define "row-full"}}<svg viewBox="4 22 56 38" aria-hidden="true">{{template "arrow"}}</svg>{{end}}
+{{define "row-open"}}<svg viewBox="4 22 56 38" aria-hidden="true">{{template "glyph-open"}}</svg>{{end}}
+
+{{define "mark"}}<svg viewBox="4 4 56 56" aria-hidden="true">{{template "arms"}}{{template "arrow"}}</svg>{{end}}
+{{define "mark-arrives"}}<svg viewBox="4 4 56 56" aria-hidden="true">{{template "arms"}}<path class="arrow arrives" d="M32 22 60 50V60H52L32 40 12 60H4V50Z"/></svg>{{end}}
+{{define "mark-open"}}<svg viewBox="4 4 56 56" aria-hidden="true">{{template "arms"}}<path class="arrow-open" d="M32 23.06 59.25 50.31V59.25H52.31L32 38.94 11.69 59.25H4.75V50.31Z"/></svg>{{end}}
+{{define "mark-closed"}}<svg viewBox="4 4 56 56" aria-hidden="true">{{template "arms"}}<path class="arrow-closed" d="M32 23.06 59.25 50.31V59.25H52.31L32 38.94 11.69 59.25H4.75V50.31Z"/></svg>{{end}}
+
+{{define "owner-link-command"}}On the server, open the folder with <code>compose.yaml</code> and run:</p>
+    <code class="command">docker compose exec waymark /app/server owner-link</code>
+    <p class="quiet">Without Docker, run <code>server owner-link</code> with the server's own settings.{{end}}
+
+{{define "login"}}{{template "top" .}}<main class="post">
+  <h1>Sign in to Waymark</h1>
+  <div class="sign">
+    {{template "mark"}}
+    {{if .Passkeys}}<form method="post" action="/admin/login/passkey" data-passkey="get" data-options="/admin/login/passkey/options">{{template "csrf" .}}<input type="hidden" name="next" value="{{.Next}}"><input type="hidden" name="credential">
+      <p class="alert" role="alert"{{if not .Error}} hidden{{end}}>{{.Error}}</p>
+      <button class="button" type="submit">Sign in with a passkey</button>
+    </form>
+    <noscript><p>Passkeys need JavaScript. Turn it on for this page.</p></noscript>{{else}}<form method="post" action="/admin/login">{{template "csrf" .}}<input type="hidden" name="next" value="{{.Next}}">
+      <div class="field"><label for="passcode">Admin passcode</label>{{if .Error}}<p class="alert" id="problem" role="alert">{{.Error}}</p>{{end}}<input id="passcode" name="passcode" type="password" required autocomplete="current-password"{{if .Error}} aria-invalid="true" aria-describedby="problem"{{end}}></div>
+      <button class="button" type="submit">Sign in</button>
+    </form>
+    <p class="quiet">Once you add a passkey, the passcode stops working here.</p>{{end}}
+  </div>
+  <div class="words words-aside">
+    <h2>{{if .Passkeys}}No passkey with you?{{else}}No passcode?{{end}}</h2>
+    <p>Get a one-time link instead. {{template "owner-link-command"}} Open the link it prints. It works once and expires after 10 minutes.</p>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "owner-link"}}{{template "top" .}}<main class="post" data-link="owner">
+  <h1>Your owner link is ready</h1>
+  <div class="sign">
+    {{template "mark"}}
+    <form method="post" action="/admin/owner-link" data-owner-link>{{template "csrf" .}}<input type="hidden" name="secret">
+      <button class="button" type="submit" disabled>Sign in as owner</button>
+    </form>
+    <noscript><p>Owner links need JavaScript. Turn it on for this page.</p></noscript>
+  </div>
+  <div class="words">
+    <p class="lead">This browser stays signed in for 30 days.</p>
+    <p class="quiet">The link stops working once you use it. Only continue on a device that is yours.</p>
+  </div>
+</main>
+<main class="post" data-link="incomplete" hidden>
+  <h1>This link is incomplete</h1>
+  <div class="sign">{{template "mark-closed"}}</div>
+  <div class="words">
+    <p class="lead" role="alert">Open the whole link, or make a new one.</p>
+    <p>{{template "owner-link-command"}}</p>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "owner-link-used"}}{{template "top" .}}<main class="post">
+  <h1>This link no longer works</h1>
+  <div class="sign">{{template "mark-closed"}}</div>
+  <div class="words">
+    <p class="lead" role="alert">It was already used or has expired. Make a new one.</p>
+    <p>{{template "owner-link-command"}} Open the link it prints within 10 minutes.</p>
+    <p><a class="jump" href="/admin/login">Sign in with {{if .Passkeys}}a passkey{{else}}the passcode{{end}} instead</a></p>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "enter-code"}}{{template "top" .}}<main class="post">
+  <h1>Approve a computer</h1>
+  <div class="sign">
+    {{template "mark-open"}}
+    <form method="get" action="/activate">
+      <div class="field"><label for="code">Code</label>{{if .Error}}<p class="alert" id="problem" role="alert">{{.Error}}</p>{{end}}<input id="code" name="code" value="{{.Code}}" placeholder="ABCD-EFGH" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"{{if .Error}} aria-invalid="true" aria-describedby="problem"{{end}}></div>
+      <button class="button" type="submit">Continue</button>
+    </form>
+  </div>
+  <div class="words">
+    <p class="lead">Type the code that the computer shows.</p>
+    <p>No code yet? Run this on the computer you want to connect:</p>
+    <code class="command">waymark login {{.ControlURL}}</code>
+    <p class="quiet">A code works once and expires after 10 minutes.</p>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "approve"}}{{template "top" .}}<main class="post">
+  <h1{{if .LongName}} class="long"{{end}}>Approve <bdi>{{.Name}}</bdi>?</h1>
+  <div class="sign sign-code">
+    {{template "mark-open"}}
+  </div>
+  <div class="words">
+    <p class="lead"><strong>{{if .Full}}It will be able to change or delete every page.{{else}}It will be able to open and list every page, but not change them.{{end}}</strong></p>
+    <dl class="facts">
+      <dt>Access</dt><dd>{{if .Full}}Full access{{else}}Read-only{{end}}</dd>
+      <dt>Requested</dt><dd>{{.Requested}}</dd>
+      <dt>From</dt><dd>{{.From}}</dd>
+    </dl>
+    <div class="match"><p>Check that <bdi>{{.Name}}</bdi> shows this same code:</p><p class="code">{{.Code}}</p></div>
+    <form class="choice" method="post" action="/activate">{{template "csrf" .}}<input type="hidden" name="code" value="{{.Code}}">
+      <button class="button" name="decision" value="approved" type="submit">Approve</button>
+      <button class="button button-plain" name="decision" value="denied" type="submit">Deny</button>
+    </form>
+    <p class="quiet">Not expecting this? Choose Deny. Nothing changes.</p>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "approved"}}{{template "top" .}}<main class="post">
+  <h1{{if .LongName}} class="long"{{end}}><bdi>{{.Name}}</bdi> is approved</h1>
+  <div class="sign">{{template "mark-arrives"}}</div>
+  <div class="words">
+    <p class="lead">Go back to the terminal on <bdi>{{.Name}}</bdi>. {{if .Full}}It can publish now.{{else}}It can open pages now.{{end}}</p>
+    <p class="quiet">It has {{if .Full}}full{{else}}read-only{{end}} access. You can remove it from Devices at any time.</p>
+    <a class="button button-plain" href="/admin/tokens">See your devices</a>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "denied"}}{{template "top" .}}<main class="post">
+  <h1{{if .LongName}} class="long"{{end}}><bdi>{{.Name}}</bdi> was denied</h1>
+  <div class="sign">{{template "mark-closed"}}</div>
+  <div class="words">
+    <p class="lead">It has no access to your pages.</p>
+    <p class="quiet">If this was a mistake, start again from the terminal on that computer.</p>
+    <a class="button button-plain" href="/admin/tokens">See your devices</a>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "devices"}}{{template "top" .}}<main class="desk desk-split">
+  {{with .Ready}}<section class="ready" aria-labelledby="ready">
+    <h2 id="ready">Run this on <bdi>{{.Name}}</bdi></h2>
+    <code class="command">{{.Command}}</code>
+    <p>It gives <bdi>{{.Name}}</bdi> {{if .Full}}full{{else}}read-only{{end}} access. It works once and expires in 24 hours.</p>
+    <p class="quiet">Click or tap the command to select all of it, then copy it. Waymark can't show it again after you leave this page.</p>
+  </section>
+  {{end}}<section>
+    <header><h1>Devices</h1>{{if .Error}}<p class="alert" id="problem" role="alert">{{.Error}}</p>{{end}}<p class="quiet">{{.Summary}}</p><a class="jump" href="#invite">Invite a computer</a></header>
+    {{if .Devices}}<ul class="rows">
+    {{range .Devices}}<li>{{if .Full}}{{template "row-full"}}{{else}}{{template "row-open"}}{{end}}
+      <h2><bdi>{{.Name}}</bdi></h2>
+      <p class="line">{{if .Full}}Full access{{else}}Read-only{{end}}</p>
+      <p class="line">{{.LastUsed}}</p>{{if .IdleDays}}<p class="note"><strong>Not used for {{.IdleDays}} days.</strong> Remove it if you no longer need it.</p>{{end}}
+      <details class="remove"><summary><span class="ask">Remove<span class="hidden"> <bdi>{{.Name}}</bdi></span></span><span class="keep">Keep<span class="hidden"> <bdi>{{.Name}}</bdi></span></span></summary>
+        <form method="post" action="/admin/tokens/{{.ID}}/revoke">{{template "csrf" $}}<p>It loses access straight away. Pages it published stay up.</p><button class="button button-stop" type="submit"><span>Remove <bdi>{{.Name}}</bdi></span></button></form>
+      </details>
+    </li>
+    {{end}}</ul>{{end}}
+    {{if .Invites}}<div class="open-invites"><h2>Open invites</h2>
+    <ul class="rows">
+    {{range .Invites}}<li>{{template "row-open"}}
+      <h3><bdi>{{.Name}}</bdi></h3>
+      <p class="line">{{if .Full}}Full access{{else}}Read-only{{end}}</p>
+      <p class="line">{{.Expires}}</p>
+      <form class="cancel" method="post" action="/admin/invites/{{.ID}}/cancel">{{template "csrf" $}}<button type="submit">Cancel<span class="hidden"> the invite for <bdi>{{.Name}}</bdi></span></button></form>
+    </li>
+    {{end}}</ul></div>{{end}}
+  </section>
+  <section class="make" id="invite">
+    <h2>Invite a computer</h2>
+    <form method="post" action="/admin/invites">{{template "csrf" .}}
+      <div class="field"><label for="name">Name</label><input id="name" name="name" value="{{.Name}}" required maxlength="60" autocomplete="off" placeholder="Kitchen laptop"{{if .NameProblem}} aria-invalid="true" aria-describedby="problem"{{end}}></div>
+      <fieldset class="pick"><legend>Access</legend>
+        <label><input type="radio" name="access" value="read"{{if not .Full}} checked{{end}}><span><strong>Read-only</strong><span class="quiet">Can open pages but not change them</span></span></label>
+        <label><input type="radio" name="access" value="full"{{if .Full}} checked{{end}}><span><strong>Full access</strong><span class="quiet">Can publish, change and delete every page</span></span></label>
+      </fieldset>
+      <button class="button" type="submit">Make invite</button>
+    </form>
+  </section>
+</main>{{template "bottom"}}{{end}}
+
+{{define "add-passkey"}}<form method="post" action="/admin/passkeys" data-passkey="create" data-options="/admin/passkeys/options">{{template "csrf" .}}<input type="hidden" name="credential">
+      <div class="field"><label for="label">Name</label><input id="label" name="label" required maxlength="60" autocomplete="off" placeholder="My laptop"></div>
+      <p class="alert" role="alert"{{if or .Passkeys (not .Error)}} hidden{{end}}>{{if not .Passkeys}}{{.Error}}{{end}}</p>
+      <button class="button" type="submit">Add passkey</button>
+    </form>
+    <noscript><p>Passkeys need JavaScript. Turn it on for this page.</p></noscript>{{end}}
+
+{{define "first-passkey"}}{{template "top" .}}<main class="post">
+  <h1>Add your first passkey</h1>
+  <div class="sign">
+    {{template "mark-open"}}
+    {{template "add-passkey" .}}
+  </div>
+  <div class="words">
+    <p class="lead">Next time, sign in with your fingerprint, face or device PIN.</p>
+    <p class="quiet">After that, the admin passcode no longer signs you in.</p>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "passkeys"}}{{template "top" .}}<main class="desk desk-split">
+  <section>
+    <header><h1>Passkeys</h1>{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}<p class="quiet">{{.Summary}}</p><a class="jump" href="#add">Add a passkey</a></header>
+    <ul class="rows">
+    {{range .Passkeys}}<li>{{if .Works}}{{template "row-full"}}{{else}}{{template "row-open"}}{{end}}
+      <h2><bdi>{{.Name}}</bdi></h2>
+      <p class="line">{{.Added}}</p>
+      <p class="line">{{.LastUsed}}</p>{{if not .Works}}<p class="note"><strong>Made for {{.RPID}}.</strong> It doesn't work on this address.</p>{{else if not .Removable}}<p class="note">To remove this passkey, add another one first.</p>{{end}}
+      {{if .Removable}}<details class="remove"><summary><span class="ask">Remove<span class="hidden"> <bdi>{{.Name}}</bdi></span></span><span class="keep">Keep<span class="hidden"> <bdi>{{.Name}}</bdi></span></span></summary>
+        <form method="post" action="/admin/passkeys/{{.ID}}/remove">{{template "csrf" $}}<p>You won't be able to sign in with it any more.</p><button class="button button-stop" type="submit"><span>Remove <bdi>{{.Name}}</bdi></span></button></form>
+      </details>{{end}}
+    </li>
+    {{end}}</ul>
+  </section>
+  <section class="make" id="add">
+    <h2>Add a passkey</h2>
+    {{template "add-passkey" .}}
+    <p class="quiet">Your device will ask for your fingerprint, face or PIN.</p>
+  </section>
+</main>{{template "bottom"}}{{end}}
+
+{{define "join"}}{{template "top" .}}<main class="post" data-link="join">
+  <h1>This link connects a computer</h1>
+  <div class="sign">{{template "mark-open"}}</div>
+  <div class="words">
+    <p class="lead">Use it in a terminal on that computer, not in a browser.</p>
+    <p><a href="https://github.com/Onkarj012/Waymark/blob/main/docs/join.md#1-install-the-cli">Install the Waymark command</a>, then run this with the whole link in quotes:</p>
+    <code class="command">waymark join 'the whole link'</code>
+    <p class="quiet">Opening the link here didn't use it up. It works once, so don't share it.</p>
+  </div>
+</main>
+<main class="post" data-link="incomplete" hidden>
+  <h1>This link is incomplete</h1>
+  <div class="sign">{{template "mark-closed"}}</div>
+  <div class="words">
+    <p class="lead" role="alert">Open the whole link, or ask the owner for a new one.</p>
+  </div>
+</main>{{template "bottom"}}{{end}}
+
+{{define "problem"}}{{template "top" .}}<main class="post">
+  <h1>{{.Title}}</h1>
+  <div class="sign">{{template "mark-closed"}}</div>
+  <div class="words">
+    <p class="lead" role="alert">{{.Error}}</p>
+    {{if .SignedIn}}<a class="button button-plain" href="/admin/tokens">See your devices</a>{{else}}<a class="button button-plain" href="/admin/login">Go to sign in</a>{{end}}
+  </div>
+</main>{{template "bottom"}}{{end}}

@@ -36,6 +36,9 @@
   approval page in your browser, and uses this computer's name. It stops if this
   computer is already connected, and removes the access it replaces. New options:
   `--no-browser` and `--force`.
+- Invites. The owner makes one on the Devices page, and the other person runs
+  `waymark join '<link>'`. It works once, expires after 24 hours, and gives
+  read-only or full access. Open invites can be cancelled.
 - One-time owner links for first setup and lost access. `npm run owner-link` makes
   one on Cloudflare and `server owner-link` does it for Docker and the Go server.
   A link works once, within 10 minutes.
@@ -48,6 +51,10 @@
   recognise at `/admin/tokens`, which now shows when each was last used.
 - `waymark doctor --json` adds `credential.renewal_days`. `schema_version` is
   still 1. The `credential-expiry` check passes when access renews.
+- New owner pages for signing in, approving, devices, and passkeys, with a light and
+  a dark look. Errors are pages too. Removing a computer or passkey asks once more.
+  The device list shows only devices that have access.
+- Signing in opens the Devices page unless you were on your way to another one.
 - The admin passcode stops working as a sign-in once you add a passkey. Keep
   `WAYMARK_ADMIN_PASSCODE` set, because it still signs sessions. Connected devices
   and signed-in browsers carry over.
@@ -78,8 +85,8 @@
 
 - The Go server keeps rate limits in its database, as the Workers do. Both count
   IPv6 visitors by /64 network.
-- Control pages allow one script, served from the control address. Inline and
-  third-party scripts stay blocked.
+- Control pages allow one script, one font, and the favicon, all served from the
+  control address. Inline and third-party scripts stay blocked.
 - Device tokens remain scoped, expiring, revocable, and bound to the control
   origin. The CLI refuses credential forwarding through redirects and
   non-loopback plain HTTP, and identifies itself with a User-Agent.
@@ -95,7 +102,8 @@ then follow this order:
 1. Pause writers and back up the complete database state and deployment configs.
 2. For Workers, check out the new server release and run `npm ci`. Apply
    `npm run d1:migrate:remote` before deploying. This applies
-   `0002_assets.sql` and `0003_passkeys.sql`. Without them, uploads and sign-in fail.
+   `0002_assets.sql`, `0003_passkeys.sql`, and `0004_invites.sql`. Without them,
+   uploads, sign-in, and the Devices page fail.
 3. Deploy both Workers, control then content, and verify health and existing
    pages. For Go, replace and start the server on the backed-up SQLite volume;
    migrations run at startup. Opt in to forwarded IPs explicitly if required.

@@ -45,6 +45,9 @@ the owner every line. Add `--use-existing` only if they agree to it.
   running until the owner approves. `waymark login` prints its link and code
   before it opens a browser. Give the owner both. Add `--no-browser` if the owner
   is not at this computer.
+- **Invites.** Only the owner makes them, in the browser. An invite link is a
+  secret until it is used. Ask the owner to run `waymark join` themselves. If they
+  give you the link, use it only in that command, and never repeat it or save it.
 - **Permission.** Get a yes before you create Cloudflare resources, deploy,
   change a domain, or publish a page.
 

@@ -26,7 +26,7 @@ based authorization.
 The management API uses scoped device tokens that renew on use and end after a
 set time without use, 90 days by default. **A stolen token that stays in use does
 not run out by itself, so the owner has to remove it.** Check "Last used" at
-`/admin/tokens` and revoke any device you don't recognise or no longer use. This
+`/admin/tokens` and remove any device you don't recognise or no longer use. This
 includes tokens stored in CI.
 
 The owner signs in on the control origin with a passkey or a one-time owner link.
@@ -39,6 +39,11 @@ Whoever can write to the database can become the owner. On Cloudflare that is
 anyone with D1 write access to the account. With the Go server it is anyone who
 can run commands on the host or in the container. Treat an unused owner link
 like a password.
+
+Treat an unused invite link like a password too. Whoever uses it first gets the
+access that the owner chose. It works once, expires after 24 hours, and can be
+cancelled at `/admin/tokens`. If the wrong person used it, the invite's name is in
+the device list. Remove it there. An invite never gives owner access.
 
 ## Browser Authentication
 
@@ -57,7 +62,8 @@ as `control.example.com` and `pages.example.com` are also same-site.
 `SameSite` cookies alone do not protect administration from active HTML on a
 sibling host. Keep HTTPS host-only `__Host-` admin cookies without a `Domain`
 attribute, exact control-origin validation and CSRF tokens on admin posts,
-and host gating. The control CSP allows one script, `/admin/sign-in.js`. Never merge these hosts behind one public origin or forward
+and host gating. The control CSP allows one script, `/admin/sign-in.js`, fonts from the
+control origin, and one image, the favicon. Never merge these hosts behind one public origin or forward
 control credentials to the content Worker.
 
 See the [Workers setup guide](docs/self-hosting/cloudflare-workers.md#address-security)

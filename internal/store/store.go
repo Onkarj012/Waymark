@@ -201,6 +201,16 @@ CREATE TABLE IF NOT EXISTS owner_links (
 );
 CREATE INDEX IF NOT EXISTS idx_owner_links_expires ON owner_links(expires_at);
 
+CREATE TABLE IF NOT EXISTS invites (
+  id           TEXT PRIMARY KEY,
+  secret_hash  TEXT NOT NULL UNIQUE,
+  device_label TEXT NOT NULL,
+  scopes       TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_invites_expires ON invites(expires_at);
+
 CREATE TABLE IF NOT EXISTS rate_limits (
   key          TEXT PRIMARY KEY,
   window_start TEXT NOT NULL,
@@ -406,7 +416,7 @@ func (s *Store) DeleteExpired(now time.Time) (int, error) {
 }
 
 // DeleteExpiredAuth removes expired device grants, tokens, admin sessions,
-// passkey challenges, and owner links.
+// passkey challenges, owner links, and invites.
 func (s *Store) DeleteExpiredAuth(now time.Time) (int, error) {
 	cutoff := now.UTC().Format(rfc)
 	tx, err := s.db.Begin()
@@ -422,6 +432,7 @@ func (s *Store) DeleteExpiredAuth(now time.Time) (int, error) {
 		`DELETE FROM admin_sessions WHERE expires_at <= ?`,
 		`DELETE FROM passkey_challenges WHERE expires_at <= ?`,
 		`DELETE FROM owner_links WHERE expires_at <= ?`,
+		`DELETE FROM invites WHERE expires_at <= ?`,
 	} {
 		res, err := tx.Exec(q, cutoff)
 		if err != nil {

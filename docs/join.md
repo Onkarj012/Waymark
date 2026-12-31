@@ -53,7 +53,20 @@ If the command is not found, add `~/.local/bin` to your `PATH`. With
 To also check that GitHub built the file from this repository, run
 `gh attestation verify "$FILE" -R Onkarj012/Waymark`.
 
-## 2. Ask to be approved
+## 2. Connect
+
+**With an invite.** Use this to join someone else's instance. The owner makes an
+invite on the Devices page and sends you a command. Run it with the quotes:
+
+```bash
+waymark join 'https://control.example.com/join#...'
+```
+
+It works once, within 24 hours. It says what this computer can do, which the owner
+chose. Keep the link private: whoever runs it first gets the access. If this
+computer is connected to another instance, `join` asks before it switches.
+
+**With approval.** Use this for your own computers, or when you have no invite:
 
 ```bash
 waymark login pages.example.com
@@ -93,11 +106,12 @@ waymark skill install --client codex
 ## Good to know
 
 - Your access lets you change or delete **every** page on the instance, unless
-  you joined with `--read-only`.
+  it is read-only.
 - The CLI saves your access in `~/.config/waymark/config.json`. Don't copy that
   file to another computer. Run `login` there instead.
 - `waymark logout` ends this computer's access and removes the file.
-- To switch to another instance, run `login` with its address.
+- To switch to another instance, run `login` with its address, or `join` with an
+  invite.
 - If this computer is already connected, `login` says so and stops. Use `--force`
   to connect it again. The old access is removed when the new one is saved.
 

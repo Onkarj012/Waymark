@@ -1,7 +1,7 @@
 // Stands in for Wrangler in setup.test.ts. It keeps a pretend Cloudflare in
 // cloud.json, records every call, and never uses the network. Its output copies
 // the parts of Wrangler 4.177 that setup reads.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 
@@ -97,7 +97,7 @@ switch (step) {
   case "d1 migrations apply":
     if (!args.includes("--remote")) fail("expected --remote");
     if (!database) fail("Couldn't find a D1 DB");
-    database.migrations = 3;
+    database.migrations = readdirSync("migrations").filter((name) => name.endsWith(".sql")).length;
     save();
     break;
   case "d1 execute": {

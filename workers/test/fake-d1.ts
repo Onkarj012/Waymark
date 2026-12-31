@@ -59,6 +59,10 @@ class FakeD1Statement implements D1PreparedLike {
 
   runSync<T = unknown>(): D1ResultLike<T> {
     const stmt = this.db.prepare(this.sql);
+    if (/\bRETURNING\b/.test(this.sql)) {
+      const results = stmt.all(...(this.args as never[])) as T[];
+      return { success: true, results, meta: { changes: results.length } };
+    }
     const info = stmt.run(...(this.args as never[]));
     return { success: true, meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) } };
   }

@@ -2,9 +2,7 @@ package web
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -126,31 +124,6 @@ func TestRenewalNeverRevivesAToken(t *testing.T) {
 		}
 		if response := authenticatedRequest(t, h, http.MethodGet, "control.localhost", "/api/auth", id, nil); response.Code != http.StatusUnauthorized {
 			t.Errorf("%s token = %d", id, response.Code)
-		}
-	}
-}
-
-func TestDeviceListShowsLastUseAndWhenAccessEnds(t *testing.T) {
-	h := newPasskeyTestServer(t)
-	now := time.Now().UTC()
-	for _, id := range []string{"used", "unused", "removed"} {
-		addToken(t, h, id, now, now.Add(30*day))
-	}
-	authenticatedRequest(t, h, http.MethodGet, "control.localhost", "/api/auth", "used", nil)
-	if err := h.store.RevokeAPIToken("removed", now); err != nil {
-		t.Fatal(err)
-	}
-	cookie, _ := adminLogin(t, h)
-	response := doRequest(t, h, http.MethodGet, "control.localhost", "/admin/tokens", nil, cookie, "")
-	data, _ := io.ReadAll(response.Body)
-	const layout = "Jan 2, 2006"
-	for _, want := range []string{
-		"pages:read<br>Last used " + now.Format(layout) + "<br>Ends " + now.Add(90*day).Format(layout) + " if unused</p>",
-		"pages:read<br>Not used yet<br>Ends " + now.Add(30*day).Format(layout) + " if unused</p>",
-		"pages:read<br>Not used yet<br>Revoked</p>",
-	} {
-		if !strings.Contains(string(data), want) {
-			t.Errorf("device list is missing %q", want)
 		}
 	}
 }

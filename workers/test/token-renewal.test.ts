@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import controlWorker from "../src/control";
 import { hashHighEntropy } from "../src/crypto";
-import { formatAdminDate } from "../src/dates";
 import { listApiTokens, revokeApiToken, useApiToken } from "../src/store";
 import type { APIToken, ControlEnv } from "../src/types";
 import { createFakeD1, type FakeD1 } from "./fake-d1";
-import { ADMIN_PASSCODE, CONTROL_HOST, extractCsrf, extractSetCookie, formRequest, makeEnv, request } from "./test-env";
+import { CONTROL_HOST, makeEnv, request } from "./test-env";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -84,22 +83,5 @@ describe("token renewal", () => {
       expect(await stored(id), id).toMatchObject({ expiresAt: iso(expiresAt), lastUsedAt: null });
       expect((await auth(id)).status, id).toBe(401);
     }
-  });
-
-  it("shows last use and when access ends in the device list", async () => {
-    const now = Date.now();
-    for (const id of ["used", "unused", "removed"]) await addToken(id, now + 30 * DAY);
-    await auth("used");
-    await revokeApiToken(db, "removed", iso(now));
-    const login = await controlWorker.fetch(request(CONTROL_HOST, "/admin/login"), env);
-    const csrf = extractCsrf(await login.clone().text());
-    const signedIn = await controlWorker.fetch(
-      formRequest(CONTROL_HOST, "/admin/login", { csrf, passcode: ADMIN_PASSCODE }, { origin: `http://${CONTROL_HOST}`, cookie: extractSetCookie(login) }),
-      env,
-    );
-    const html = await (await controlWorker.fetch(request(CONTROL_HOST, "/admin/tokens", { cookie: extractSetCookie(signedIn) }), env)).text();
-    expect(html).toContain(`pages:read<br>Last used ${formatAdminDate(iso(now))}<br>Ends ${formatAdminDate(iso(now + 90 * DAY))} if unused</p>`);
-    expect(html).toContain(`pages:read<br>Not used yet<br>Ends ${formatAdminDate(iso(now + 30 * DAY))} if unused</p>`);
-    expect(html).toContain(`pages:read<br>Not used yet<br>Revoked</p>`);
   });
 });

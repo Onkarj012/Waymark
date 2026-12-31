@@ -9,6 +9,7 @@ import { createPage, deletePage, getPage, getPageSource } from "../src/store";
 import { createFakeD1, type FakeD1 } from "./fake-d1";
 import {
   CONTROL_HOST,
+  CONTROL_POLICY,
   PUBLIC_HOST,
   makeContentEnv,
   makeEnv,
@@ -57,7 +58,7 @@ function expectSourceHeaders(response: Response): void {
   expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
   expect(response.headers.get("Referrer-Policy")).toBe("same-origin");
   expect(response.headers.get("Content-Security-Policy")).toBe(
-    "default-src 'none'; script-src http://control.localhost/admin/sign-in.js; connect-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    CONTROL_POLICY,
   );
   expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
 }

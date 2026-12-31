@@ -4,6 +4,7 @@ import { createFakeD1, type FakeD1 } from "./fake-d1";
 import {
   ADMIN_PASSCODE,
   CONTROL_HOST,
+  CONTROL_POLICY,
   PUBLIC_HOST,
   extractCsrf,
   extractSetCookie,
@@ -287,7 +288,7 @@ describe("admin token management", () => {
 
     const tokensPage = await controlWorker.fetch(request(CONTROL_HOST, "/admin/tokens", { cookie }), env);
     const html = await tokensPage.text();
-    expect(html).toContain("waymark_");
+    expect(html).toContain("<bdi>listed device</bdi>");
     expect(html).not.toContain(issued.access_token);
 
     const tokenIdMatch = html.match(/\/admin\/tokens\/([^/]+)\/revoke/);
@@ -320,7 +321,7 @@ describe("control security headers", () => {
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
-      "default-src 'none'; script-src http://control.localhost/admin/sign-in.js; connect-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      CONTROL_POLICY,
   };
 
   function expectSecurityHeaders(res: Response): void {
